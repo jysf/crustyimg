@@ -42,7 +42,20 @@ value_link: "infrastructure enabling STAGE-060's crop: the page shows only a cop
 # See AGENTS.md §4 and docs/cost-tracking.md. interface: claude-code |
 # claude-ai | api | ollama | other.
 cost:
-  sessions: []
+  sessions:
+    - cycle: frame
+      date: 2026-11-28
+      model: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 7247256
+      tokens_breakdown:
+        input: 92
+        cache_creation: 195739
+        cache_read: 6980087
+        output: 71338
+      estimated_usd: 6.50
+      rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured at the last turn after the frame push, from the session JSONL found by content, deduped by message.id (max output_tokens); 46 messages, all claude-opus-5-5, no subagents. Excludes this cost commit's own turn."
   totals:
     tokens_total: 0
     estimated_usd: 0
