@@ -56,6 +56,19 @@ cost:
       estimated_usd: 6.50
       rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
       note: "Measured at the last turn after the frame push, from the session JSONL found by content, deduped by message.id (max output_tokens); 46 messages, all claude-opus-5-5, no subagents. Excludes this cost commit's own turn."
+    - cycle: design
+      date: 2026-11-28
+      model: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 8725835
+      tokens_breakdown:
+        input: 102
+        cache_creation: 220058
+        cache_read: 8422243
+        output: 83432
+      estimated_usd: 7.67
+      rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured at the last turn, after the design push was refused, from the session JSONL found by content, deduped by message.id (max output_tokens); 51 messages, all claude-opus-5-5, no subagents. Excludes this cost commit's own turn."
   totals:
     tokens_total: 0
     estimated_usd: 0
