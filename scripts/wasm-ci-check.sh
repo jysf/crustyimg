@@ -15,8 +15,8 @@ set -euo pipefail
 # How many #[wasm_bindgen_test] tests each feature set must run. Exact, not a minimum: a
 # minimum cannot tell the slim set from the full one. Whoever adds or removes a wasm test
 # updates these in the same PR; the CI message names them.
-FULL_COUNT=56   # just wasm-test       (--features avif,svg)
-SLIM_COUNT=54   # just wasm-test-slim  (--features avif): 3 svg tests out, 1 refusal test in
+FULL_COUNT=57   # just wasm-test       (--features avif,svg)
+SLIM_COUNT=55   # just wasm-test-slim  (--features avif): 3 svg tests out, 1 refusal test in
 
 SELF="$0"
 
@@ -201,11 +201,11 @@ self_test() {
     fi
   }
 
-  local lfull='test result: ok. 56 passed; 0 failed; 0 ignored; 0 filtered out; finished in 3.8s'
+  local lfull='test result: ok. 57 passed; 0 failed; 0 ignored; 0 filtered out; finished in 3.8s'
   printf '%s\n' "$lfull" > "$dir/lfull"
-  printf '%s\n' "${lfull/56 passed/1 passed}" > "$dir/l1"
-  printf '%s\n' "${lfull/56 passed/55 passed}" > "$dir/lbelow"
-  printf '%s\n' "${lfull/56 passed/54 passed}" > "$dir/lslim"
+  printf '%s\n' "${lfull/57 passed/1 passed}" > "$dir/l1"
+  printf '%s\n' "${lfull/57 passed/56 passed}" > "$dir/lbelow"
+  printf '%s\n' "${lfull/57 passed/55 passed}" > "$dir/lslim"
   printf 'running 0 tests\n' > "$dir/none"
   printf '%s\n%s\n' "$lfull" "$lfull" > "$dir/two"
   printf 'test result: FAILED. 48 passed; 1 failed; 0 ignored; 0 filtered out; finished in 3.8s\n' > "$dir/failed"
@@ -214,11 +214,11 @@ self_test() {
   printf '[[package]]\nname = "wasm-bindgen"\nversion = "0.2.126"\n\n[[package]]\nname = "wasm-bindgen"\nversion = "0.2.125"\n' > "$dir/lock2"
   printf '[[package]]\nname = "wasm-bindgen"\nversion = "0.2.126"\n\n[[package]]\nname = "wasm-bindgen-shared"\nversion = "0.2.122"\n' > "$dir/lock_shared"
 
-  row "1 count full 56" ok "full set: 56 passed, as expected" -- count full "$dir/lfull"
-  row "2 count full 1" fail "full set: 1 passed, expected 56" -- count full "$dir/l1"
-  row "3 count full 55" fail "expected 56" -- count full "$dir/lbelow"
-  row "4 count slim 56" fail "slim set: 56 passed, expected 54" -- count slim "$dir/lfull"
-  row "5 count slim 54" ok "slim set: 54 passed, as expected" -- count slim "$dir/lslim"
+  row "1 count full 57" ok "full set: 57 passed, as expected" -- count full "$dir/lfull"
+  row "2 count full 1" fail "full set: 1 passed, expected 57" -- count full "$dir/l1"
+  row "3 count full 56" fail "expected 57" -- count full "$dir/lbelow"
+  row "4 count slim 57" fail "slim set: 57 passed, expected 55" -- count slim "$dir/lfull"
+  row "5 count slim 55" ok "slim set: 55 passed, as expected" -- count slim "$dir/lslim"
   row "6 count no result line" fail "no 'test result:' line" -- count full "$dir/none"
   row "7 count two result lines" fail "2 'test result:' lines, expected 1" -- count full "$dir/two"
   row "8 count FAILED line" fail "did not pass" -- count full "$dir/failed"

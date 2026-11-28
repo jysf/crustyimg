@@ -9,7 +9,7 @@
 //      /edit/index.html?album=<slug>             pick a photo
 //      /edit/index.html?album=<slug>&photo=<n>   edit photo n (1-based, like permalinks)
 
-import { cliRecipe, pixelRecipe, planEdit } from "./recipe.js";
+import { cliRecipe, pixelRecipe } from "./recipe.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -183,19 +183,33 @@ function stripHtml(html) {
 // ── the recipe ───────────────────────────────────────────────────────────────
 
 let photo; // { album, entry, index, width, height }
+let publishedUrl = ""; // the photo as the site publishes it
 
-/// The edit as a crustyimg recipe: the same TOML the CLI reads.
-function readEdit() {
-  return planEdit(photo, {
-    size: $("size").value,
-    wmOn: $("wm-on").checked,
-    wmText: $("wm-text").value,
-    wmGravity: $("wm-gravity").value,
-    wmSize: $("wm-size").value,
-    wmColor: $("wm-color").value,
-    wmOpacity: $("wm-opacity").value,
-    format: $("format").value,
+/// The edit for the form as it stands, planned by the engine's thread: the watermark's size
+/// comes from the engine's own check of what fits.
+async function readEdit() {
+  const reply = await ask("plan", {
+    form: {
+      size: $("size").value,
+      wmOn: $("wm-on").checked,
+      wmText: $("wm-text").value,
+      wmGravity: $("wm-gravity").value,
+      wmSize: $("wm-size").value,
+      wmColor: $("wm-color").value,
+      wmOpacity: $("wm-opacity").value,
+      format: $("format").value,
+    },
+    crop: null,
   });
+  return reply.edit;
+}
+
+/// Show what the plan says about the watermark: the note when it was made smaller, or the
+/// reason Make is blocked when no size fits.
+function showFit(edit) {
+  $("make-blocked").hidden = edit.blocked === null;
+  $("make").disabled = edit.blocked !== null;
+  $("wm-capped").hidden = edit.blocked !== null || !edit.watermark?.capped;
 }
 
 // ── the editor ───────────────────────────────────────────────────────────────
@@ -215,8 +229,18 @@ async function runPreview() {
   const seq = ++previewSeq;
   $("busy").hidden = false;
   try {
-    const edit = readEdit();
-    $("wm-capped").hidden = !edit.watermark?.capped;
+    const edit = await readEdit();
+    if (seq !== previewSeq) return; // a newer edit superseded this one
+    showFit(edit);
+    if (edit.blocked) {
+      // Nothing is rendered: a preview without the watermark is an image the user can save,
+      // an unmarked copy the page made. The published photo is already public.
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+      previewUrl = null;
+      $("preview").src = publishedUrl;
+      clearError("preview");
+      return;
+    }
     const reply = await ask("preview", { recipe: pixelRecipe(edit) });
     if (seq !== previewSeq) return; // a newer edit superseded this one
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -246,7 +270,17 @@ function kb(n) {
 
 async function makeCopy(event) {
   event.preventDefault();
-  const edit = readEdit();
+  let edit;
+  try {
+    edit = await readEdit();
+  } catch (e) {
+    showError(`Could not make the copy: ${e.message}`);
+    return;
+  }
+  // The button is disabled while the plan is blocked, but it can lag the form by the preview's
+  // debounce. Plan again, and make nothing from a blocked plan.
+  showFit(edit);
+  if (edit.blocked) return;
   const button = $("make");
   button.disabled = true;
   button.textContent = edit.format === "avif" || edit.format === "" ? "Encoding (this can take a few seconds)…" : "Encoding…";
@@ -284,7 +318,8 @@ async function makeCopy(event) {
   } catch (e) {
     showError(`Could not make the copy: ${e.message}`);
   } finally {
-    button.disabled = false;
+    // The form may have changed to a blocked plan while the copy was encoding.
+    button.disabled = !$("make-blocked").hidden;
     button.textContent = "Make the copy";
   }
 }
@@ -313,6 +348,7 @@ async function showEditor(album, index, config) {
 
   // Show the published image straight away; the engine replaces it with a preview.
   const url = albumFileUrl(`${album.slug}/${entry.src.full}`, entry.version);
+  publishedUrl = url;
   $("preview").src = url;
   $("preview").alt = $("caption").textContent;
 

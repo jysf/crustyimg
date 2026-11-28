@@ -7,7 +7,7 @@
 task:
   id: SPEC-165
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: M                    # S | M | L  (L means split it)
@@ -69,6 +69,32 @@ cost:
       estimated_usd: 15.72
       rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
       note: "Measured after the design push (258e49f), from the session transcript (found by content), deduped by message.id (max output_tokens); 98 messages, all claude-opus-5-5, no subagents. Excludes this cost commit's own turn."
+    - cycle: build
+      date: 2026-11-28
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 26346959
+      tokens_breakdown:
+        input: 234
+        cache_creation: 294463
+        cache_read: 25940092
+        output: 112170
+      estimated_usd: 10.57
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured after the last code push (before the cost commit), from the session transcript (found by content), deduped by message.id (max output_tokens); 116 messages, all claude-sonnet-5-5, no subagents. Excludes this cost commit's own turn and the CI follow-up after it."
+    - cycle: punchlist
+      date: 2026-11-28
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 1720787
+      tokens_breakdown:
+        input: 46
+        cache_creation: 59783
+        cache_read: 1653877
+        output: 7081
+      estimated_usd: 0.83
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured after the last code push (before this record commit), from the session transcript (found by content), deduped by message.id (max output_tokens); 23 messages, all claude-sonnet-5-5. Excludes this record commit's own turn."
   totals:
     tokens_total: 0
     estimated_usd: 0
@@ -932,45 +958,45 @@ named harness passed, and the summary line's counts were unchanged. Because both
 
 ## Acceptance Criteria
 
-- [ ] **AC-1 The export.** `watermarkRefusal` returns `undefined` exactly when native `apply` takes the
+- [x] **AC-1 The export.** `watermarkRefusal` returns `undefined` exactly when native `apply` takes the
   same text mark on an image of that size. Otherwise it returns the refusal text native prints after
   `error: watermark refused: `. Rows E1–E5, literal, on wasm and native.
-- [ ] **AC-2 No rule change, no new `pub`.** `Watermark::refusal` is `self.refusal_at(w, h)`, and
+- [x] **AC-2 No rule change, no new `pub`.** `Watermark::refusal` is `self.refusal_at(w, h)`, and
   `refusal_at` is the old body, unchanged and `pub(crate)`. Every existing refusal test passes
   unchanged.
-- [ ] **AC-3 The rule.** With the watermark on, `planEdit` takes the largest size from
+- [x] **AC-3 The rule.** With the watermark on, `planEdit` takes the largest size from
   `watermarkSize`'s ceiling down to 1 that `refuses` accepts on (outW, outH) and on
   (max(1, outW − 2), max(1, outH − 2)). `capped` is `size < wanted`. Fit rows F1–F15, literal.
-- [ ] **AC-4 Blocked.** When no size passes, `blocked` is `{ reason: "watermark" }`, the mark's size is
+- [x] **AC-4 Blocked.** When no size passes, `blocked` is `{ reason: "watermark" }`, the mark's size is
   `null`, and `pixelRecipe` (and so `cliRecipe`) throws "the watermark does not fit this copy at any
   size". F3, F5, F9, F12 and F14.
-- [ ] **AC-5 The callback is required when the watermark is on.** `planEdit` with the watermark on
+- [x] **AC-5 The callback is required when the watermark is on.** `planEdit` with the watermark on
   and no `refuses` throws "planEdit needs the engine's watermark check". With it off, no callback is
   needed, and the existing watermark-off calls are unchanged.
-- [ ] **AC-6 The plan runs in the worker.** `worker.js` plans with `planEdit(shown, req.form,
+- [x] **AC-6 The plan runs in the worker.** `worker.js` plans with `planEdit(shown, req.form,
   req.crop, watermarkRefusal)`, `edit.js` doesn't import `planEdit`, and `checkModules` pins both.
-- [ ] **AC-7 The blocked page.** While blocked:
+- [x] **AC-7 The blocked page.** While blocked:
   - `#make-blocked` shows its literal;
   - Make is disabled with `aria-describedby="make-blocked"`;
   - the preview is the published photo and no render is asked for;
   - `#error`, `#wm-capped` and `#result` are hidden.
 
   H9.
-- [ ] **AC-8 Leaving it.** The next plan that isn't blocked clears it with no reload: a changed
+- [x] **AC-8 Leaving it.** The next plan that isn't blocked clears it with no reload: a changed
   position (H10) and the watermark turned off (H11). A copy made after the block carries the mark
   (H10's recipe).
-- [ ] **AC-9 Make fails closed.** `makeCopy` re-plans, and returns without asking the worker for a
+- [x] **AC-9 Make fails closed.** `makeCopy` re-plans, and returns without asking the worker for a
   copy when the plan is blocked.
-- [ ] **AC-10 The replay edge.** R18 and R19 (landscape and portrait, 3.75×) are blocked, and their
+- [x] **AC-10 The replay edge.** R18 and R19 (landscape and portrait, 3.75×) are blocked, and their
   controls are refused natively on the original with the literal. R20 makes 400×60 with mark size 5 on
   both sides, above the box PSNR floor. `REPLAY_ROW_COUNT` is 20.
-- [ ] **AC-11 Nothing else changes.** All 16 table, 36 crop, R1–R17, 26 orientation, 2 alpha and 157
+- [x] **AC-11 Nothing else changes.** All 16 table, 36 crop, R1–R17, 26 orientation, 2 alpha and 157
   crop-mode rows pass with their literals unchanged. N1–N4 are unchanged. N5's expected set is the 18
   rows that draw, and R18 and R19 stay green under the shift.
-- [ ] **AC-12 The sentences.** The `#wm-capped` text, the `#make-blocked` text and the README's
+- [x] **AC-12 The sentences.** The `#wm-capped` text, the `#make-blocked` text and the README's
   Watermark row, each exactly as in "The sentences". The `#make-blocked` text is asserted by H9.
-- [ ] **AC-13 DEC-119** is written with the content and `affected_scope` above.
-- [ ] **AC-14 The wasm size** delta of the slim build is recorded in Build Completion, Mac and CI.
+- [x] **AC-13 DEC-119** is written with the content and `affected_scope` above.
+- [x] **AC-14 The wasm size** delta of the slim build is recorded in Build Completion, Mac and CI.
 
 ## Failing Tests
 
@@ -1110,37 +1136,139 @@ Taken 2026-11-28 01:20 UTC with `gh pr list --state open --json number,title,fil
 
 *Filled in at the end of the **build** cycle, before advancing to verify.*
 
-- **Branch:**
-- **PR (if applicable):**
-- **All acceptance criteria met?** yes/no
+- **Branch:** `feat/spec-165-watermark-fit`
+- **PR (if applicable):** #275 (draft)
+- **All acceptance criteria met?** yes (14 of 14; AC-14's CI figure is below)
 - **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
-- **Files this diff touches** — **list every one**, with a phrase on what changed
-  in each. Not "src/foo and tests": the enumeration is what a verify cycle diffs
-  the real change against, and what tells you whether every affected `DEC-*` has
-  the path in its `affected_scope`. SPEC-122's Deviations claimed "`src/operation`
-  and `tests/` only" and was wrong by two `scripts/` files, which left
-  `affected_scope` blind; SPEC-124's build added this section by hand after that
-  lesson and still listed 8 of its 9 files. It is a checklist because it is easy
-  to get wrong from memory — build it from `git diff --name-only`, not recall.
-  - `path/to/file` — <what changed>
+  - `DEC-119` — The edit page asks the engine whether its watermark fits, and blocks Make when no size does
+- **Files this diff touches** — 14, from `git diff --name-only origin/main...HEAD`. That is the 13 files
+  in `## Outputs` plus `scripts/wasm-ci-check.sh` (a deviation, below), and the count does not include this spec, which the cost commit adds.
+  - `scripts/wasm-ci-check.sh` — `FULL_COUNT` 56 to 57 and `SLIM_COUNT` 54 to 55, the wasm test count pinned by CI, and the `--self-test` rows that quote them; the new `watermark_refusal_matches_native` is one more test
+  - `src/operation/mod.rs` — `refusal_at` (`pub(crate)`) holds the old `refusal` body; `refusal` calls it; one unit test
+  - `src/wasm.rs` — the `watermarkRefusal` export
+  - `tests/wasm_roundtrip.rs` — E1–E5 as `watermark_refusal_matches_native`
+  - `integrations/ddphotos/edit/recipe.js` — `FIT_HEADROOM`, `fitWatermark`, `planEdit`'s `refuses` and `blocked`, `watermarkSize`'s `wanted`, `pixelRecipe` throws on a blocked edit
+  - `integrations/ddphotos/edit/worker.js` — imports `watermarkRefusal` and `planEdit`, keeps `shown`, the `plan` case
+  - `integrations/ddphotos/edit/edit.js` — `readEdit` asks the worker, `showFit`, `publishedUrl`, `runPreview` and `makeCopy` handle `blocked`
+  - `integrations/ddphotos/edit/index.html` — the `#wm-capped` text, `#make-blocked`, Make's `aria-describedby`
+  - `integrations/ddphotos/README.md` — the Watermark row
+  - `tests/ddphotos_parity.mjs` — fit rows F1–F15, R18–R20, `ctx.refuses`, `checkModules`, the engine-check model row, N5
+  - `tests/ddphotos_page.mjs` — the third photo, H9–H11 (and the stale-click check inside H9)
+  - `tests/fixtures/ddphotos/photo_thin.webp` — new, 64×1600 lossless WebP (Pillow 12.3.0)
+  - `tests/fixtures/ddphotos/README.md` — the fixture's line and its generator
+  - `decisions/DEC-119-the-edit-page-asks-the-engine-whether-its-watermark-fits-and-blocks-make-when-no-size-does.md` — new
+  - `git diff --stat origin/main...HEAD -- recipes CHANGELOG.md` is empty.
+- **RED baseline (quoted).**
+  - Rust (`refusal_at`, the unit test, E1–E5): red on `main` by construction (no `refusal_at`, no `watermark_refusal`, so the test targets do not compile). I did not run them on `main`.
+  - JS: the new harness, with its modules-check exit removed, run on a scratch copy against `main`'s `recipe.js`, `worker.js` and `edit.js` (this branch's wasm and binary):
+    `FAIL modules: recipe.js lacks FIT_HEADROOM` / `recipe.js lacks fitWatermark` / `edit.js imports planEdit; the worker plans the edit` / `worker.js's plan is not return { edit: planEdit(shown, req.form, req.crop, watermarkRefusal) };`
+  - Fit: `FAIL fit F1 … F14` for F1, F2, F3, F5, F9, F12, F14, for example `fit F3 -- planEdit's watermark is 1 capped, expected blocked` and `fit F3 -- threw: watermark refused: the 9×2 px mark plus its 8 px margin does not fit inside the 16×400 px image`. F4, F6, F7, F8, F10, F11, F13, F15 (the "unchanged" rows) pass on `main`, as the design says.
+  - Replay: R18, R19 red (`planEdit's watermark is 1 capped, expected blocked`), R20 `did not run` (`threw: watermark refused: the mark would cover 5.05 % …`).
+  - Model: `FAIL planEdit without the engine's check -- planEdit with the watermark on and no check did not throw`.
+  - Summary on `main`: `3 row failures, 15 other failures`.
+  - Page (H9–H11): red on `main` because there is no `#make-blocked` (not run on `main`).
+  - Nothing else was red, and no row expected red passed.
+  - The tests were written alongside the Rust (the unit test with `refusal_at`), so "failing first" was reproduced afterwards, not observed first.
+- **Acceptance criteria**
+  - AC-1 met: E1–E5 in `just wasm-test` (57 passed) and `just wasm-test-slim` (55 passed), and the unit test. Each literal is also the engine's own text on a native run (the fit rows' controls and the baseline's `threw:` lines).
+  - AC-2 met: `refusal_at` is the old body (see "The moved body"); no new `pub`; the existing refusal tests pass unchanged (`cargo test --lib`: 625 passed, 1 ignored).
+  - AC-3 met: F1–F15, literal.
+  - AC-4 met: F3, F5, F9, F12, F14 (blocked, `pixelRecipe` throws).
+  - AC-5 met: `planEdit without the engine's check` (model row).
+  - AC-6 met: `worker.js` has the quoted `plan` line; `edit.js` no longer imports `planEdit`; `checkModules` pins both and `FIT_HEADROOM`/`fitWatermark`.
+  - AC-7 met: H9 (message literal, Make disabled and described, `#error`, `#result` and `#wm-capped` hidden, preview is `/albums/test/full/photo_thin.webp`, renders `{"load":1,"preview":1,"make":0}`).
+  - AC-8 met: H10 (position) and H11 (watermark off); H10's recipe has `gravity = "center"\nsize = 1\n`.
+  - AC-9 met, and driven: H9 clicks a stale enabled Make while blocked and expects no copy, no error and no render. The spec had no row for this; M12 below turns it red.
+  - AC-10 met: R18, R19 blocked with their controls; R20 400×60, mark `5 capped`, 67.84 dB (floor 59); `REPLAY_ROW_COUNT` 20.
+  - AC-11 met: the summary reads `16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 157 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures`; N1–N4 PASS unchanged; N5 PASS with `R1–R17, R20` red on `psnr`, `R18, R19` green.
+  - AC-12 met: the three texts are the spec's, and H9 asserts the `#make-blocked` text.
+  - AC-13 met: DEC-119 is written with the spec's content and `affected_scope`.
+  - AC-14 met: Mac figure below; the CI figure is recorded in "The slim wasm size".
+- **The moved body (AC-2).** `git diff origin/main -- src/operation/mod.rs`: `refusal` loses 31 lines and `impl Watermark` gains `refusal_at`, whose lines are the old ones. The one difference is the first line, which is `let (bw, bh) = (img.width(), img.height());` in the old body and the function's parameters `(bw: u32, bh: u32)` in the new one. The `mark_size`, inset, fit and coverage comparisons are the same lines in the same order. `Operation::refusal` is now `self.refusal_at(img.width(), img.height())`.
+- **Run results**
+  - `just ddphotos-parity`, both modes, exit 0. Normal: `16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 157 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures, K=1 (cap 78)`. Self-test: N1, N2, N4, N3 and N5 PASS; N5 `red rows {R1,…,R17,R20}, expected {R1,…,R17,R20}, each on psnr, blocked rows {R18,R19} green`. `replay R20 …: PSNR 67.84 dB, floor 59 (box)`.
+  - `just ddphotos-page`: `ddphotos-page: 11 rows, 0 failed`.
+  - Delayed body (a scratch copy of `scripts/serve.mjs`, `.html` only, `res.flushHeaders()` then the body after 1,500 ms, not committed): a `fetch` saw the headers after **8 ms** and the body after **1,513 ms** (first run: 6 ms and 1,514 ms); the page check then gave `ddphotos-page: 11 rows, 0 failed`, H9–H11 PASS.
+  - `cargo test --lib` (625 passed, 1 ignored), `just wasm-test` (57) and `just wasm-test-slim` (55), `just wasm-clippy`, `cargo clippy --all-targets -- -D warnings` and `cargo clippy --lib --no-default-features -- -D warnings`: all exit 0. The lean build does not flag `refusal_at` as dead code, because `Operation::refusal` calls it.
+- **The behaviour sentences, driven**
+  - "made smaller when it would not fit the photo or would cover too much of it":
+    - width: `PASS fit F4 … -> 400x16 1 capped`, `F6 … -> 24x400 1 capped`, `F7 … -> 400x24 2 capped`;
+    - width plus margin: `PASS fit F11 … -> 268x400 4 capped`;
+    - height: `PASS fit F15 … -> 20x1600 1 capped`;
+    - coverage: `PASS fit F1 … -> 400x60 5 capped`, `F2 … -> 400x60 5 capped`; each with its control refused natively and in wasm with the literal text;
+    - headroom: `PASS R20 … page 400x60 cli 400x60`, mark `5 capped`.
+  - "Make is blocked, with the reason, when it cannot fit at any size":
+    - the preview, Make and the panels: `PASS H9 T at 400: Make is blocked, with the reason`;
+    - both recipes: `pixelRecipe made a recipe from a blocked edit` is what F3, F5, F9, F12 and F14 assert against, and `#result` is hidden in H9;
+    - W `PASS fit F14 … -> 1600x20 blocked`, P `F3, F9`, R `F5`, T `F12`, and S not blockable at 64 px (`F6`, `F7` draw);
+    - the originals: `PASS R18 … blocked, nothing drawn` and `PASS R19 … blocked, nothing drawn` (3.75×, both with a native control `error: watermark refused: the 32×2 px mark does not fit inside the 31×400 px image`); no blocked 4× row exists (R14 and R15 stay green, unchanged).
+  - "the block clears on the next plan": `PASS H10 T at the centre: the block clears and the copy carries the mark`, `PASS H11 T: turning the watermark off clears the block`.
+  - "run it on the original or a file at least as large": 4× R14, R15 and 3.75× R18, R19, R20, all PASS.
+- **Mutation table, re-driven** on scratch copies of `tests/`, `integrations/` and `scripts/`, never the real files. Each run: the quoted edit applied (a non-empty `diff`), the full harness, its exit read, and the red set read off that run. Each mutant ran on a fresh copy, so the "restore" is a fresh copy, and the real files are green in the runs above. The artifacts (native binary, slim wasm) were built once from the pushed head and reused for the JS mutants.
+  - M1 (headroom 0): red R18, R19, each `planEdit's watermark is 1 capped, expected blocked`. Spec: same. Match.
+  - M2 (margin 0, both calls in `fitWatermark`): red F3, F5, F12 (`1 capped, expected blocked` plus `threw: watermark refused: the 9×2 px mark plus its 8 px margin does not fit inside the 16×400 px image`), F14 (`2 capped, expected blocked` plus `the 16×3 px mark plus its 32 px margin …`). Match. The quoted text `refuses(text, size, gravity, margin, color` also occurs once in `planEdit`'s doc comment, so I edited the two calls only.
+  - M3 (box instead of output): red F1, F2 (`6 capped, expected 5 capped` plus the 5.05 % refusal), F3, F5, F9, F12 (`1 capped, expected blocked`), R18, R19, R20 (`threw: watermark refused: the mark would cover 5.05 % …`). Match.
+  - M4 (width and height swapped): red F1 (`1 capped, expected 5 capped`), F2, F4, F15 (`blocked, expected …`), F3, F5, F9, F12, F14 (`… expected blocked`), F7 (`1 capped, expected 2 capped`), R18, R19, R20; green F6, F8, F10, F11, F13. Match.
+  - M5 (`center` as a corner): red F8 only, `planEdit's watermark is blocked, expected 1 capped`. Match.
+  - M6 (descent from `wanted`): red C29 (`43, expected 40 capped`), C30 (`43 capped, expected 37 capped`), R14, R15, F4 (`6 capped, expected 1 capped`), F7 (`10 capped, expected 2 capped`), F15 (`2 capped, expected 1 capped`); green the golden rows, F10, F11. **Not in the spec's table:** F1, F2, F3, F5, F9, F12, F14, R18 and R19 are also red, for a different reason, and not through the plan. My controls' guard throws `the control's size 6 is not the size asked for today, 10` (and `1 … 16`, `2 … 96`, `1 … 10`), because the control is built from a plan that accepts every size, which under M6 starts from `wanted`. Spec cells wrong: "Green: F1, F2, F3, F5, F9, F12, F14, R18, R19" is not so under this harness. The mutant is still caught by the spec's rows.
+  - M7 (a blocked plan keeps the ceiling): parity red F3, F5, F9, F12 (`1 capped, expected blocked` plus the refusal), F14 (`2 capped, expected blocked`), R18, R19; page red as a Stop: `the page failed waiting for the blocked message on T; the page's error box: Preview failed: watermark refused: the 9×2 px mark plus its 8 px margin does not fit inside the 16×400 px image; page exceptions: none`. Match.
+  - M7b (no throw in `pixelRecipe`): red F3, F5, F9, F12, F14, each `pixelRecipe made a recipe from a blocked edit`; nothing else. Match.
+  - M7c (Make stays enabled): red H9 `Make is enabled`; H10 PASS; then a Stop `timed out waiting for the block again on T; the page's error box: none; page exceptions: none`. Match (the spec does not say H10 passes).
+  - M7d (no message): a Stop `timed out waiting for the blocked message on T; the page's error box: none; page exceptions: none`, H1–H7 PASS. Match.
+  - M9 (the block is never cleared): H9 PASS, then a Stop `timed out waiting for the block to clear on T; the page's error box: none; page exceptions: none`. Match.
+  - M10 (`if (false) {`): red H9 `error box "Preview failed: the watermark does not fit this copy at any size"`, and **also** `the preview is blob:…, not the published photo` in the same row (an extra reason the spec does not list); then a Stop `the page failed waiting for the block to clear on T; the page's error box: Preview failed: the watermark does not fit this copy at any size; page exceptions: none`. Match otherwise.
+  - M11 (the export accepts everything), the slim wasm rebuilt in a scratch worktree with its own target dir: parity red F1, F2 (`6 capped, expected 5 capped`), F3, F5, F9, F12, F14, R18, R19 and R20 (`threw: watermark refused: the mark would cover 5.05 % …`), 3 row failures and 14 other; page red as a Stop `the page failed waiting for the blocked message on T; the page's error box: Preview failed: watermark refused: the 9×2 px mark plus its 8 px margin does not fit inside the 16×400 px image; page exceptions: none`. Match. **The cargo run the design did not drive:** `just wasm-test` on that mutant fails `wasm::watermark_refusal_matches_native` at `assertion left == right failed: E2 on 16x400  left: None  right: Some("the 9×2 px mark plus its 8 px margin does not fit inside the 16×400 px image")`. The test's loop stops at its first failure, so the run names E2 only; E3–E5 are not reached on their own.
+  - M12 (my own: `makeCopy`'s `if (edit.blocked) return;` deleted): red H9 `a click on a stale enabled Make raised "Could not make the copy: the watermark does not fit this copy at any size"`, then a Stop at H10's wait with the same box. Without the return, `pixelRecipe`'s throw is the second wall: no unmarked copy is made either way.
+  - M6's history: the golden rows (GOLDEN_PIXEL_BOTH, rows 3, 7, 11) stay green, and C29, C30, R14, R15, F4, F7 and F15 catch it, as the design found.
+- **The slim wasm size (AC-14).** Mac: raw 4,150,504 B, brotli **834,585 B**, against `main`'s 833,619 B: +966 B (the design's figure, to the byte). Measured on the `ddphotos-parity` package, which is built with `wasm-build-slim`'s feature set and the same profile. CI (the `wasm round-trip tests` job's size line, which builds the slim set): raw 4,176,729 B, brotli **836,841 B**.
+- **CI legs at the head SHA:** all 17 non-skipped legs pass at head `2977a78`: build/test/clippy/fmt on macos, ubuntu and windows, the heic legs, lean, msrv, webp-lossy, cargo-deny, wasm round-trip (Node), front-matter validation, DCO, cost-capture audit, plan, build + browser smoke, and `ddphotos page parity (native vs wasm)`. That leg printed `16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 157 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures, K=1 (cap 78)`, then `PASS H9 T at 400: Make is blocked, with the reason`, `PASS H10 T at the centre: the block clears and the copy carries the mark`, `PASS H11 T: turning the watermark off clears the block` and `ddphotos-page: 11 rows, 0 failed`. This section was written after that head, so it is in the next commit (docs only).
+- **Overlap check after my last rebase** (`gh pr list --state open --json number,title,files`, `git branch -r`): #275 (this) and #237 (parked, 16 files: `ci.yml`, `justfile`, `Cargo.toml`, `Cargo.lock`, HEIC files, `fuzz/`, `docs/licensing.md`, `dist-workspace.toml`). They share no file with this spec's 13. No new branch touches these files.
+- **Temp folders.** System `ddphotos-*`: 0 before, 0 after. Every harness run used a `TMPDIR` in the scratchpad and its folders landed there (confirmed on the first run of each command), and I emptied it after each read. One folder was left in it by the parity self-test's N3 control, which keeps its `ddphotos-orientation-*` directory when its (deliberately failing) rows fail: that is existing behaviour, not this build's. Freed at the end: the scratch cargo target dirs 4.3 GB, the worktree's `target/` 2.2 GB, the Pillow venv 27 MB, the M11 worktree 22 MB, its slim package 4.1 MB, and the scratch copies of the harness folders (about 4 MB each). No large originals were kept: the 6000×4016 and 4016×6000 replay originals live in the harness's `TMPDIR` folder and were removed by it on green.
 - **Deviations from spec:**
-  - [list]
+  - The prompt file `SPEC-165-build.md` is on this branch (commit e7150d2), not on `main`.
+  - Step 0's "tests first" was not observed first (see the RED baseline); Rust red is by construction and the JS baseline was reproduced on a scratch copy.
+  - The fit rows' controls assert that the literal control size is `watermarkSize`'s ceiling (`forcedEdit`). The spec did not ask for that guard. It makes M6 red on nine more rows than the spec lists (above).
+  - H9 gained the stale-click check (AC-9). The spec lists H9's facts and does not mention it.
+  - `cargo clippy` flagged the explicit tuple type of the unit test and the wasm test (`clippy::type_complexity`); the annotation is gone and the types are inferred.
+  - CI's `wasm round-trip tests` leg failed on the first push (`slim set: 55 passed, expected 54`) because the test count is pinned in `scripts/wasm-ci-check.sh`, a file not in `## Outputs`. I updated the two counts, which then failed the same job's `--self-test` (front-matter validation leg) until its literal rows moved too. I did not read that script before pushing.
+  - `just decisions-audit` was run and did not finish in two minutes (it appeared to wait on something), so I stopped it and ran no audit. DEC-119 follows DEC-118's layout by hand.
+  - My first `cargo test --lib` used the worktree's default `target/`, not a scratch `CARGO_TARGET_DIR`. It was deleted at the end.
+  - `just ddphotos-parity` builds under the worktree's `target/ddphotos-parity`, as its recipe sets `CARGO_TARGET_DIR` itself, so those builds were not in the scratchpad.
 - **Follow-up work identified:**
-  - [any new specs for the stage's backlog]
+  - `watermark_refusal_matches_native` stops at its first failing row, so a regression in the export names one row. Collecting the rows' failures would name all five.
+  - The page's `index.html` has no style for `.blocked`; it uses `.hint`'s. A stronger look is a design call for the crop mode's DOM entry.
+
+### Punch list (verify)
+
+Wording only; no behaviour changed, so no re-verify. Pushed as `cedad8b`.
+
+- DEC-119 rule 3, last bullet, now reads:
+  - "a blocked plan offers no copy or recipe of its own, and `pixelRecipe` throws on a blocked edit;"
+  - "a copy made from an earlier form can still show if the form changed while that copy was being encoded, and it carries the mark."
+- `forcedEdit`'s comment: "Plans the edit with a check that accepts every size, so the mark stays at the ceiling. Asserts that the ceiling is the control's literal `size` and throws if not: a control whose literal is not the ceiling no longer tests the page's behaviour."
+- `FIT_ROWS` header: "the same edit with the mark at the ceiling: the size the page plans when every size is accepted."
+- Guard message: `` `the control's size ${size} is not the ceiling, ${edit.watermark.size}` ``.
+- M6 re-drive (applied to `recipe.js` in place, restored with `git checkout` and checked with `cmp`):
+  - `threw:` line: `FAIL fit F1 -- threw: the control's size 6 is not the ceiling, 10`.
+  - Red: C29, C30, R14, R15, R18, R19 (row failures) and F1, F2, F3, F4, F5, F7, F9, F12, F14, F15 (other failures). Matches verify's 16 rows exactly.
+  - Restored: green, 0 row failures, 0 other failures.
+- Parity, both modes exit 0: "16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 157 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures, K=1 (cap 78)".
+- N5: "PASS N5 the original's content moved left: red rows {R1,R2,R3,R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R20}, expected {R1,R2,R3,R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R20}, each on psnr, blocked rows {R18,R19} green".
+- CI at `cedad8b`: all 17 legs pass (3 OS builds, heic x2, lean, msrv, webp-lossy, wasm round-trip, ddphotos parity, build + browser smoke, cost-capture, DCO, front-matter, cargo-deny, plan, detect changed paths); 8 release jobs skipped. The `ddphotos-parity` log reads the same summary line as above.
+- System temp `ddphotos-*` folders: 0 before, 0 after.
 
 ### Build-phase reflection (3 questions, short answers)
 
 Process-focused: how did the build go? What friction did the spec create?
 
 1. **What was unclear in the spec that slowed you down?**
-   — <answer>
+   — Very little: every literal reproduced on the first run, which is what the design's driving bought. Three small things. The prompt's "failing tests first" reads as if the Rust could be left out, but the unit test and the export are one change, so the baseline had to be rebuilt afterwards. The spec said "both calls in `fitWatermark`" for M2 but its quoted text also matches a doc comment. And it did not say where `shown` comes from in the worker, since `checkModules` pins the `load` line, so the size has to be taken from the reply outside `handle`.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — AC-9 (Make fails closed) had no row and no mutant in the design, only prose. I added the stale-click check to H9 and M12. A rule for the next page spec: every "fails closed" AC needs a row that drives the closed path.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Keep the build artifacts until the very end (I deleted `target/` before adding the AC-9 check and rebuilt the wasm), and write the control-size guard knowing it widens M6's red set. No design call turned out wrong: the rule, the blocked state, the plan's shape and the export all held as designed, and the descent, the 2 px headroom and the callback needed no change.
 
 ---
 

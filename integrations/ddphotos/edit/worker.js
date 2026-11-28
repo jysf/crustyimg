@@ -6,12 +6,13 @@
 // { id, ok: false, message }. The photo's bytes are sent once ("load") and kept
 // here, so each preview only sends the recipe.
 
-import init, { info, optimizeDetailed, score, transform, version } from "./vendor/crustyimg.js";
-import { loadPhoto, previewRecipe } from "./recipe.js";
+import init, { info, optimizeDetailed, score, transform, version, watermarkRefusal } from "./vendor/crustyimg.js";
+import { loadPhoto, planEdit, previewRecipe } from "./recipe.js";
 
 const msg = (e) => e?.message ?? String(e);
 
 let source = null; // the published photo's bytes, as fetched by the page
+let shown = null; // the photo's upright size, `{ width, height }`, which every plan starts from
 
 const booted = init().then(
   () => self.postMessage({ type: "ready", version: version() }),
@@ -37,7 +38,15 @@ async function handle(req) {
   switch (req.type) {
     case "load": {
       source = new Uint8Array(req.bytes);
+      shown = null;
       return loadPhoto({ info, transform }, source);
+    }
+
+    // The edit for the form's values. It is planned here because the watermark's size comes
+    // from the engine's own check, which lives in this thread's wasm.
+    case "plan": {
+      if (!shown) throw new Error("no photo loaded");
+      return { edit: planEdit(shown, req.form, req.crop, watermarkRefusal) };
     }
 
     case "preview": {
@@ -100,6 +109,7 @@ self.onmessage = async (event) => {
   try {
     await booted;
     const reply = await handle(req);
+    if (req.type === "load") shown = { width: reply.width, height: reply.height };
     const transfer = reply.bytes ? [reply.bytes.buffer] : [];
     self.postMessage({ id: req.id, ok: true, ...reply }, transfer);
   } catch (e) {
