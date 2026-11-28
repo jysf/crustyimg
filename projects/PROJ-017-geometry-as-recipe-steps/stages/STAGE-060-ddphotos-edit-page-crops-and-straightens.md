@@ -146,7 +146,7 @@ In build order.
   thin resized strips refuse a watermark (69 of 1,260 runs); put to the maintainer, ruling kept.
   **Ruled on the design (2026-11-27):** keep `MIN_CROP = 64`; the watermark-fit entry takes the
   width-plus-margin case and lands before the DOM entry.
-- [ ] **SPEC-165** (designed 2026-11-28) — [M] **The watermark's fit on a small or thin crop.** `watermarkSize`
+- [x] **SPEC-165** (merged 2026-11-28, PR #275) — [M] **The watermark's fit on a small or thin crop.** `watermarkSize`
   (`integrations/ddphotos/edit/recipe.js`) caps the mark to 90 % of the width and a tenth of the short
   side, but not to the engine's 5 % coverage limit, and the margin (`round(outLong × 0.02)`) is never
   checked against the short side. Without a crop the outputs are at least 400 px and neither was
@@ -187,6 +187,7 @@ In build order.
   design checks the page can keep them. After SPEC-164 and the watermark-fit entry above.
   Found at SPEC-164's verify: a Swap or a key press during a drag leaves `drag.start` stale, so the DOM
   entry decides whether they end the drag or are ignored mid-drag.
+  Found at SPEC-165's verify: `makeCopy` shows a copy made from an earlier form after the form changes, so the DOM entry also drops a Make reply whose plan is stale (`edit-page-stale-make-result`).
 - [ ] (not yet written) — [S] **Straighten on the page.** An angle control emitting a
   `rotate` step in `crop-to-fit` mode, ordered before `crop` so a straighten-then-crop is the
   natural flow. Parity rows within STAGE-059's stated bound. Waits for STAGE-059.
@@ -206,7 +207,7 @@ In build order.
   no gate for the bundle the page actually loads. Add a slim baseline and tolerance, or say in the
   Success Criteria that the full build's gate stands in for it. Found at SPEC-161's frame.
 
-**Count:** 5 resolved (4 shipped specs, 1 folded) / 1 active / 4 pending — re-derived 2026-11-27 at SPEC-165's frame, over the Spec Backlog section, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (4), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (1) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (4)
+**Count:** 6 resolved (5 shipped specs, 1 folded) / 0 active / 4 pending — re-derived 2026-11-28 at SPEC-165's ship, over the Spec Backlog section, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (5), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (0) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (4)
 
 ## Design Notes
 

@@ -356,6 +356,51 @@ ideas:
     gate: null
     notes: "CDP calls in `scripts/lib/chrome.mjs` have no timeout, and the `ddphotos-parity` CI job has no `timeout-minutes`, so a Chrome that stops answering hangs the run until the runner's own limit. Optional polish: a per-call timeout in the CDP client and a `timeout-minutes` on the job."
 
+  - id: edit-page-stale-make-result
+    title: "`makeCopy` shows its result even when the form changed while it was encoding"
+    status: proposed
+    source: "2026-11-28 SPEC-165 verify (PR #275)"
+    home: null
+    likely_home: STAGE-060
+    gate: null
+    notes: "If the form changes while a Make is encoding, `#result` still shows that earlier copy beside the new form. On an edit where no watermark size fits, the copy still carries the mark, so nothing unmarked is made. The same class is on `main` before SPEC-165, from reading the code; it was not driven there. Fix: `makeCopy` drops a reply whose plan is stale. It belongs with STAGE-060's crop DOM entry."
+
+  - id: edit-page-double-make-during-avif
+    title: "Make can be clicked twice during an AVIF make"
+    status: proposed
+    source: "2026-11-28 SPEC-165 verify (PR #275)"
+    home: null
+    likely_home: null
+    gate: null
+    notes: "The worker's make awaits `avifToPng`, so a plan can run mid-make and re-enable Make while the copy is still encoding. A second click then starts a second copy, and both copies carry the mark. From reading the code, not driven."
+
+  - id: watermark-refusal-u32-wrap
+    title: "`watermarkRefusal`'s `u32` arguments wrap in JS instead of failing"
+    status: proposed
+    source: "2026-11-28 SPEC-165 verify (PR #275)"
+    home: null
+    likely_home: null
+    gate: null
+    notes: "wasm-bindgen converts a `u32` argument with `>>> 0`, so a margin of NaN reaches the engine as 0 and a mark is accepted that would not be, and a width of -1 becomes 4294967295. The page never sends these values, so this matters only if the export gets another caller. Optional polish: validate the arguments in JS before the call."
+
+  - id: watermark-refusal-large-size-cost
+    title: "`watermarkRefusal` accepts any size up to 1024 and builds the mark before answering"
+    status: proposed
+    source: "2026-11-28 SPEC-165 verify (PR #275)"
+    home: null
+    likely_home: null
+    gate: null
+    notes: "A 120-character text at size 1024 builds a 56,438x1,000 mark, about 226 MB of RGBA, before the export answers. The page's ceiling is at most 96, so the page cannot reach it. Optional polish: answer a size over a fixed bound without building the mark, if the export ever gets another caller."
+
+  - id: decisions-audit-quadratic
+    title: "`just decisions-audit` compares every pair of decisions' scopes and looks hung"
+    status: proposed
+    source: "2026-11-28 SPEC-165 verify (PR #275)"
+    home: null
+    likely_home: null
+    gate: null
+    notes: "It takes over 3 minutes. It is not hung: after 3 minutes both `main` and the SPEC-165 branch were still printing scope-overlap warnings at the same pace. DEC-119 is not the cause. Optional polish: index the scopes instead of comparing every pair, or print progress."
+
   # ── Ideas: suggested, not yet argued for ─────────────────────────────────
   - id: perceptual-dedup-lint-rule
     title: "A lint rule that flags near-duplicate images in a site's assets"

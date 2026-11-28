@@ -7,7 +7,7 @@
 task:
   id: SPEC-165
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: M                    # S | M | L  (L means split it)
@@ -20,7 +20,7 @@ repo:
 
 agents:
   architect: claude-opus-5-5
-  implementer: claude-opus-5-5     # usually same Claude, different session
+  implementer: claude-sonnet-5-5   # usually same Claude, different session
   created_at: 2026-11-27
 
 references:
@@ -73,32 +73,58 @@ cost:
       date: 2026-11-28
       model: claude-sonnet-5-5
       interface: claude-code
-      tokens_total: 26346959
+      tokens_total: 29272739
       tokens_breakdown:
-        input: 234
-        cache_creation: 294463
-        cache_read: 25940092
-        output: 112170
-      estimated_usd: 10.57
+        input: 254
+        cache_creation: 301318
+        cache_read: 28852542
+        output: 118625
+      estimated_usd: 11.57
       rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
-      note: "Measured after the last code push (before the cost commit), from the session transcript (found by content), deduped by message.id (max output_tokens); 116 messages, all claude-sonnet-5-5, no subagents. Excludes this cost commit's own turn and the CI follow-up after it."
+      note: "Re-measured at ship (was 26,346,959 tokens, $10.57, taken before the cost commit): includes the cost commit and the CI follow-up turns. From the session transcript (found by its first user message, the build prompt), deduped by message.id (max output_tokens); 125 messages, all claude-sonnet-5-5, no subagents."
+    - cycle: verify
+      date: 2026-11-28
+      model: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 12688742
+      tokens_breakdown:
+        input: 140
+        cache_creation: 217853
+        cache_read: 12409825
+        output: 60924
+      estimated_usd: 9.09
+      rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Added at ship; the orchestrator's report was $8.77, this is the whole session. From the session transcript (found by its first user message, the verify prompt), deduped by message.id (max output_tokens); 70 messages, all claude-opus-5-5, no subagents."
     - cycle: punchlist
       date: 2026-11-28
       model: claude-sonnet-5-5
       interface: claude-code
-      tokens_total: 1720787
+      tokens_total: 2720213
       tokens_breakdown:
-        input: 46
-        cache_creation: 59783
-        cache_read: 1653877
-        output: 7081
-      estimated_usd: 0.83
+        input: 70
+        cache_creation: 69647
+        cache_read: 2636671
+        output: 13825
+      estimated_usd: 1.26
       rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
-      note: "Measured after the last code push (before this record commit), from the session transcript (found by content), deduped by message.id (max output_tokens); 23 messages, all claude-sonnet-5-5. Excludes this record commit's own turn."
+      note: "Re-measured at ship (was 1,720,787 tokens, $0.83, taken before the record commit): includes the record commit's turn. From the session transcript (found by its first user message, the punch-list prompt), deduped by message.id (max output_tokens); 34 messages, all claude-sonnet-5-5, no subagents."
+    - cycle: ship
+      date: 2026-11-28
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 1901291
+      tokens_breakdown:
+        input: 42
+        cache_creation: 78858
+        cache_read: 1811646
+        output: 10745
+      estimated_usd: 1.0
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured after the ship push, from the session transcript (found by its first user message, the ship prompt), deduped by message.id (max output_tokens); all claude-sonnet-5-5, no subagents. Excludes the cost-only commit that records it."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 77241000
+    estimated_usd: 45.79
+    session_count: 6
 ---
 
 # SPEC-165: The watermark's fit on a small or thin crop
@@ -530,7 +556,9 @@ most 2 × ceiling (192 at 1600 px Large). The blocked rows here ask 1–2, and p
   build a recipe from a blocked plan, because `pixelRecipe` throws on one.
 - **The `#wm-capped` hint** is hidden while blocked: the mark wasn't made smaller, it can't be drawn.
 - **The CLI and recipe panels** live in `#result`. `schedulePreview` already hides it on every input,
-  and it is shown only by a successful Make, so a blocked plan never shows either panel. No panel can
+  and it is shown only by a successful Make, so a blocked plan shows no panel of its own. A copy made from an
+  earlier form can still show if the form changed while that copy was being encoded. That copy carries
+  the mark. (corrected at ship) No panel can
   offer a refused mark, because `cliRecipe` goes through `pixelRecipe`, which throws on a blocked plan.
 - **Leaving the blocked state.** Every form input re-plans through `schedulePreview` → `runPreview`,
   with no reload. When the new plan isn't blocked, `showFit` hides `#make-blocked`, re-enables Make and
@@ -786,16 +814,19 @@ named harness passed, and the summary line's counts were unchanged. Because both
 - **M6, the descent from `wanted` instead of the ceiling.** `recipe.js`: `size =
   fitWatermark(refuses, text, fit.size,` → `size = fitWatermark(refuses, text, Math.max(8,
   Math.round(outLong * Number(form.wmSize))),`.
-  - Red: C29, "planEdit's watermark is 43, expected 40 capped".
-  - Red: C30, "planEdit's watermark is 43 capped, expected 37 capped".
-  - Red: R14 and R15, the same messages as C29 and C30.
-  - Red: F4, "planEdit's watermark is 6 capped, expected 1 capped".
-  - Red: F7, "… 10 capped, expected 2 capped".
-  - Red: F15, "… 2 capped, expected 1 capped".
-  - Green: the golden rows (`GOLDEN_PIXEL_BOTH`, rows 3, 7 and 11), whose ceiling is their wanted
-    size, and F10 and F11.
+  - Red on the mark: C29, "planEdit's watermark is 43, expected 40 capped"; C30, "planEdit's watermark
+    is 43 capped, expected 37 capped"; R14 and R15, the same messages as C29 and C30; F4, "planEdit's
+    watermark is 6 capped, expected 1 capped"; F7, "… 10 capped, expected 2 capped"; F15, "… 2
+    capped, expected 1 capped".
+  - Also red, via the control guard: F1, F2, F3, F5, F9, F12, F14, R18 and R19. Each throws "the
+    control's size N is not the ceiling, M", where M is 10 for F1, F2, R18 and R19, 16 for F3, F5, F9
+    and F12, and 96 for F14. The punch list's line: "FAIL fit F1 -- threw: the control's size 6 is not
+    the ceiling, 10". These reds are a control message, not a behaviour change: the blocked rows'
+    output doesn't move.
+  - Green: the goldens (`GOLDEN_PIXEL_BOTH`, rows 3, 7 and 11), F6, F8, F10, F11, F13 and R20.
   - The frame named F10, F11 and the goldens as the catchers. Driven, they stay green. The existing
     literals C29, C30, R14 and R15, plus the fit rows' 1 and 2, catch it.
+  - (found by build, confirmed by verify and the punch list; corrected at ship)
 - **M7 (the frame's M7, made "blocked"), a blocked plan offers the refused mark.** `recipe.js`:
   `size = fitWatermark(…, outW, outH);` → `size = fitWatermark(…, outW, outH) ?? fit.size;`.
   - Parity red: F3, F5, F9 and F12, each "planEdit's watermark is 1 capped, expected blocked", plus
@@ -816,11 +847,13 @@ named harness passed, and the summary line's counts were unchanged. Because both
   - Caught by the fit rows' throw check. Driven.
 - **M7c, Make stays enabled while blocked.** `edit.js`: `$("make").disabled = edit.blocked !==
   null;` → `$("make").disabled = false;`.
-  - Red: H9, "Make is enabled".
+  - Red: H9, "Make is enabled; Make is enabled after a click while blocked".
+  - H10 passes: it needs Make enabled only in an unblocked state, which M7c gives it.
   - Then a Stop: "timed out waiting for the block again on T; the page's error box: none; page
     exceptions: none". H11's wait needs a disabled Make.
-  - Green: H1–H7.
-  - Driven.
+  - Green: H1–H7 and H10.
+  - Nothing else catches "Make enabled while blocked".
+  - Driven. (corrected at ship)
 - **M7d, no message while blocked.** `edit.js`: `$("make-blocked").hidden = edit.blocked ===
   null;` → `$("make-blocked").hidden = true;`.
   - Red, as a Stop: "timed out waiting for the blocked message on T; the page's error box: none;
@@ -836,7 +869,9 @@ named harness passed, and the summary line's counts were unchanged. Because both
   - Driven. H11's watermark-off exit uses the same line, so the mutant reaches it the same way.
 - **M10 (new), the preview shows "Preview failed" in place of the message.** `edit.js`: `if
   (edit.blocked) {` (the blocked branch in `runPreview`) → `if (false) {`.
-  - Red: H9, 'error box "Preview failed: the watermark does not fit this copy at any size"'.
+  - Red: H9, 'error box "Preview failed: the watermark does not fit this copy at any size"'. H9's
+    reasons also include "the preview is … not the published photo", and a click on a stale enabled
+    Make raises "Preview failed: …" (corrected at ship).
   - Then a Stop: "the page failed waiting for the block to clear on T; the page's error box: Preview
     failed: the watermark does not fit this copy at any size; page exceptions: none".
   - Green: H1–H7.
@@ -857,10 +892,18 @@ named harness passed, and the summary line's counts were unchanged. Because both
   - Green: every row the rule doesn't move (F4, F6–F8, F10, F11, F13, F15, R1–R17, all other
     families).
   - Caught by the fit and replay literals, which come from native runs, not from the export. Driven.
+- **M12 (found by build), `makeCopy` doesn't return on a blocked edit.** `edit.js`: `makeCopy`'s
+  `if (edit.blocked) return;` deleted.
+  - Red: H9, a click on a stale enabled Make raised "Could not make the copy: the watermark does not
+    fit this copy at any size".
+  - Then a Stop at H10's wait.
+  - `pixelRecipe`'s throw is the second wall: no unmarked copy is made either way.
+  - (added at ship, from the build's record)
 - **The unit test and `wasm_roundtrip`'s E1–E5:** their literals were driven (export against native
   `apply`, all five equal; the prototype's unit test passed with the other 126 `operation::` tests).
   M11 makes E2–E5 red by construction, since each expects text and gets `None`. That cargo run is
-  **not driven**: the design didn't run `wasm-bindgen-test-runner` on the mutant.
+  **not driven**: the design didn't run `wasm-bindgen-test-runner` on the mutant. Cargo stops at E2:
+  the build drove that; verify didn't re-drive it (corrected at ship).
 
 ### What pins "nothing else changes"
 
@@ -948,6 +991,8 @@ named harness passed, and the summary line's counts were unchanged. Because both
   - `tests/ddphotos_parity.mjs`: the fit rows, R18–R20, `ctx.refuses`, `checkModules`, N5.
   - `tests/ddphotos_page.mjs`: the third photo, H9–H11.
   - `tests/fixtures/ddphotos/README.md`: the new fixture's line.
+  - `scripts/wasm-ci-check.sh`: the pinned wasm test counts (57 full, 55 slim), which the script
+    requires to change in the same PR as the tests (corrected at ship).
 - **New exports:**
   - wasm: `watermarkRefusal(text: string, size: number, gravity: string, margin: number, color:
     string, width: number, height: number): string | undefined`.
@@ -979,7 +1024,8 @@ named harness passed, and the summary line's counts were unchanged. Because both
   - `#make-blocked` shows its literal;
   - Make is disabled with `aria-describedby="make-blocked"`;
   - the preview is the published photo and no render is asked for;
-  - `#error`, `#wm-capped` and `#result` are hidden.
+  - `#error`, `#wm-capped` and `#result` are hidden, unless a copy made from an earlier form, which
+    carries the mark, is still being shown (corrected at ship).
 
   H9.
 - [x] **AC-8 Leaving it.** The next plan that isn't blocked clears it with no reload: a changed
@@ -1225,7 +1271,7 @@ Taken 2026-11-28 01:20 UTC with `gh pr list --state open --json number,title,fil
 - **Overlap check after my last rebase** (`gh pr list --state open --json number,title,files`, `git branch -r`): #275 (this) and #237 (parked, 16 files: `ci.yml`, `justfile`, `Cargo.toml`, `Cargo.lock`, HEIC files, `fuzz/`, `docs/licensing.md`, `dist-workspace.toml`). They share no file with this spec's 13. No new branch touches these files.
 - **Temp folders.** System `ddphotos-*`: 0 before, 0 after. Every harness run used a `TMPDIR` in the scratchpad and its folders landed there (confirmed on the first run of each command), and I emptied it after each read. One folder was left in it by the parity self-test's N3 control, which keeps its `ddphotos-orientation-*` directory when its (deliberately failing) rows fail: that is existing behaviour, not this build's. Freed at the end: the scratch cargo target dirs 4.3 GB, the worktree's `target/` 2.2 GB, the Pillow venv 27 MB, the M11 worktree 22 MB, its slim package 4.1 MB, and the scratch copies of the harness folders (about 4 MB each). No large originals were kept: the 6000×4016 and 4016×6000 replay originals live in the harness's `TMPDIR` folder and were removed by it on green.
 - **Deviations from spec:**
-  - The prompt file `SPEC-165-build.md` is on this branch (commit e7150d2), not on `main`.
+  - ~~The prompt file `SPEC-165-build.md` is on this branch (commit e7150d2), not on `main`.~~ (corrected at ship: it was on `main` from e7150d2)
   - Step 0's "tests first" was not observed first (see the RED baseline); Rust red is by construction and the JS baseline was reproduced on a scratch copy.
   - The fit rows' controls assert that the literal control size is `watermarkSize`'s ceiling (`forcedEdit`). The spec did not ask for that guard. It makes M6 red on nine more rows than the spec lists (above).
   - H9 gained the stale-click check (AC-9). The spec lists H9's facts and does not mention it.
@@ -1278,10 +1324,55 @@ Process-focused: how did the build go? What friction did the spec create?
 from the process-focused build reflection above.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Five things, from the evidence. (a) Three documents (the Design, AC-7 and DEC-119 rule 3) each said
+   "never" about a panel. Design reasoned that path out from `schedulePreview` hiding `#result` and did
+   not drive a Make still in flight; verify drove it, on five races in headless Chrome. One broke the
+   sentences: a Make still encoding, a form change within about 20 ms to an edit where no size fits, and
+   `#result` shows the earlier copy, which carries the mark. What would have made design drive it is a
+   design line that a "never" about the page names the operations in flight it was checked against
+   (preview, plan and Make), with one row that starts one and changes the form. (b) Design tabled four
+   cells (M6, M7c, M10 and M11) that don't match what was driven; ship corrected them above. M6's extra
+   reds come from the control-size guard the build added, so that cell was the build's to rewrite. The
+   other three are the SPEC-164 M4 shape. SPEC-164's proposal did land: it is in HANDOFF trap 13 ("the
+   red set is read off the run too ... the cell is rewritten from the run"). A second sighting after it
+   landed argues that a trap's prose is not enough; what caught the mismatch both times was verify
+   re-driving each cell, so a check that does it earlier is the open question. (c) AC-9 ("Make fails
+   closed") had no row until the build added H9's stale-click check and M12. The build's own rule (every
+   fails-closed AC needs a row that drives the closed path) is in none of AGENTS, HANDOFF or
+   `guidance/constraints.yaml`; I grepped all three for "fail closed" and "fails closed" and found
+   nothing. (d) Two punch lists in a row (SPEC-164's and SPEC-165's) edited a mutant into the working
+   copy of `recipe.js` and restored it with `git checkout`. This is not for want of a rule: HANDOFF trap
+   14 says "A negative control edits a scratch copy, never the file under test ... Point the harness at
+   the copy". The harness can't be pointed: `EDIT_DIR` is fixed from the script's own location
+   (`tests/ddphotos_parity.mjs:33`, `tests/ddphotos_page.mjs:30`), with no override. A prompt line
+   can't fix that, so the harness needs one. (e) The frame's recommendation (leave the mark off) was
+   overruled the next day. Its question 1 named the two options and a recommendation, but not what the
+   owner's copy would carry, and the ruling's reason was exactly that: an unmarked copy the page makes
+   on its own. Naming the artefact each option produces would likely have shortened the exchange; I
+   can't tell from the evidence how long the ruling took, only that it came on 2026-11-28 and the frame
+   on 2026-11-27.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer>
+   — Proposed, not applied. (i) "A mutation cell records the red set as driven, never as expected":
+   already covered in prose by HANDOFF trap 13 (SPEC-164's paragraph) and trap 12, and not followed on
+   the next spec. Two specs of evidence now. Propose a mechanical form: the design and verify prompts
+   require each cell's red rows to be pasted from the run, and a `grep -c` of the cell's rows against
+   the run's output, as SPEC-163's reflection proposed for the baseline. (ii) "Every fails-closed AC
+   has a row that drives the closed path": not covered anywhere I looked (AGENTS §15–16, HANDOFF,
+   `guidance/`); this spec is the first evidence, and AC-9 is the case. (iii) "A 'never' about the UI
+   names the in-flight operations it was checked against": not covered; this spec is the first
+   evidence, and the same race is on `main` before SPEC-165 (`edit-page-stale-make-result`). (iv) "A
+   harness whose files under test sit at a fixed path takes a path override": HANDOFF trap 14 asks for
+   a scratch copy and a harness that points at it, and two specs' punch lists couldn't, because
+   `EDIT_DIR` has no override. That is a harness change, which the ship cycle doesn't make. No DEC
+   changes: DEC-119 rule 3 was corrected by the punch list.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — One gap steps 3 and 4 don't cover: the harness path override from (d), a small change to
+   `tests/ddphotos_parity.mjs` and `tests/ddphotos_page.mjs` (an environment variable for `EDIT_DIR`). I
+   did not file it, because this ship's guardrails allow only the five `ideas.yaml` entries, so I propose
+   it to the orchestrator to file. The known gaps are filed: `edit-page-stale-make-result` (also under
+   the crop DOM entry), `edit-page-double-make-during-avif`, `watermark-refusal-u32-wrap`,
+   `watermark-refusal-large-size-cost` and `decisions-audit-quadratic`. The build's two follow-ups (the
+   export test stopping at its first failing row, and no `.blocked` style) are in its record and the
+   crop DOM entry's design, so they are not filed again.

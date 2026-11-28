@@ -25,7 +25,7 @@ Cycle prompts live in `prompts/SPEC-165-<cycle>.md`.
   re-verify. Export 1,000/1,000 vs native; planEdit 12,000/12,000 vs an independent model; 0/180 CLI
   refusals on edge edits (a sample); no unmarked output on five Chrome races; CI 17/17 at `c631e7c`.
   One path breaks AC-7's wording: a Make in flight, then a blocked edit, shows the earlier marked copy.
-- [x] **punch list** (2026-11-28, `prompts/SPEC-165-punchlist.md`, Sonnet, $0.83 before its record
-  commit): `d07aea4`. DEC-119 rule 3, `forcedEdit`'s doc, the `FIT_ROWS` comment and the guard message
+- [x] **punch list** (2026-11-28, `prompts/SPEC-165-punchlist.md`, Sonnet, $1.26): `d07aea4`. DEC-119 rule 3, `forcedEdit`'s doc, the `FIT_ROWS` comment and the guard message
   ("is not the ceiling"); M6 re-driven, 16 rows, matching verify. CI 17/17 at `cedad8b`.
-- [ ] **ship**
+- [x] **merge** (2026-11-28, maintainer) — PR #275 as 5ac1834f54869545c8d8e50157168a7bf2128d7b, head b25b22c299370a226863bc8b4b1fbac3c57c9339.
+- [x] **ship** (2026-11-28, `prompts/SPEC-165-ship.md`, Sonnet): merged as 5ac1834f, PR #275; total cost $45.79 over six sessions.
