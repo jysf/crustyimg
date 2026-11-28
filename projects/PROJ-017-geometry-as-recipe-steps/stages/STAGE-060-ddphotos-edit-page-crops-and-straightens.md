@@ -174,7 +174,7 @@ In build order.
   through a callback that the worker satisfies with a new `plan` message. A blocked plan disables
   Make, with the reason beside it, and renders nothing without the mark. 15 fit rows, 3 replay rows
   (R18 and R19 are blocked on 3.75× landscape and portrait originals), 5 export rows and 3 page rows.
-- [ ] **SPEC-166** (framed 2026-11-28) — [M] **Crop on the page: the crop mode's DOM.** The second half of the entry
+- [ ] **SPEC-166** (designed 2026-11-28) — [S] **Crop on the page: the stale Make, the double Make and the stale drag.** The second half of the entry
   above, split at SPEC-164's frame. The Crop button and the box over the oriented base (`meta.bytes`,
   shown at copy size and scaled by CSS), the preset, Swap, Reset and Done buttons, Pointer Events with
   `touch-action: none` on the box and handles, arrow keys and Alt+arrow, ARIA (`role="group"` box,

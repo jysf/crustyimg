@@ -13,7 +13,10 @@ Cycle prompts live in `prompts/SPEC-166-<cycle>.md`.
   5 drag mutants red, Alt+arrow unprovable headless. The crop box itself is the next STAGE-060 entry (B, [M]).
   **Ruled 2026-11-28:** all five recommendations accepted (split; arrows plus a focusable corner; `pointercancel`
   keeps the last move; the dropped-Make note; Crop disabled while encoding). Frame $6.50.
-- [ ] **design** (`prompts/SPEC-166-design.md`)
-- [ ] **build** (`prompts/SPEC-166-build.md`)
+- [x] **design** (2026-11-28, `prompts/SPEC-166-design.md`, Opus): all on a scratch prototype via the new override.
+  H15 is deterministic (20/20 red on `main`, 0/20 on the fix; a MutationObserver, not a poll); H14's window is real
+  (PNG at 400 in ~108 ms, a `previewSeq` fix shows it). The generation bumps in the `input` listener (a format change
+  skips `schedulePreview`). 16 Node rows (X32-X35), 10 page rows (H12-H21), 14 mutants all driven red. DEC-120 content.
+- [ ] **build** (`prompts/SPEC-166-build.md`, Sonnet)
 - [ ] **verify** (`prompts/SPEC-166-verify.md`)
 - [ ] **ship** (`prompts/SPEC-166-ship.md`)
