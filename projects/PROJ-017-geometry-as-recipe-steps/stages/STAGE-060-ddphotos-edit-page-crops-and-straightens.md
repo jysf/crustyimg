@@ -188,6 +188,7 @@ In build order.
   Found at SPEC-164's verify: a Swap or a key press during a drag leaves `drag.start` stale, so the DOM
   entry decides whether they end the drag or are ignored mid-drag.
   Found at SPEC-165's verify: `makeCopy` shows a copy made from an earlier form after the form changes, so the DOM entry also drops a Make reply whose plan is stale (`edit-page-stale-make-result`).
+  **Reserved: SPEC-166** (2026-11-28, frame prompt `specs/prompts/SPEC-166-frame.md`).
 - [ ] (not yet written) — [S] **Straighten on the page.** An angle control emitting a
   `rotate` step in `crop-to-fit` mode, ordered before `crop` so a straighten-then-crop is the
   natural flow. Parity rows within STAGE-059's stated bound. Waits for STAGE-059.
