@@ -312,6 +312,19 @@ async function run(args, chromePath) {
     if (held.path !== PUBLISHED_T) problems.push(`the preview is ${held.path}, not the published photo`);
     const counted = await renders();
     if (counted !== LOADED) problems.push(`renders ${counted}, expected ${LOADED}`);
+    // Make fails closed. The button is disabled, but it can lag the form by the preview's debounce,
+    // so a click on a stale enabled button must plan again and make nothing.
+    await read(`(() => { ${byId("make")}.disabled = false; ${byId("make")}.click(); })()`);
+    await sleep(1000);
+    const stale = await read(
+      `({ result: ${byId("result")}.hidden, disabled: ${byId("make")}.disabled, ` +
+        `error: ${byId("error")}.hidden ? null : ${byId("error")}.textContent })`,
+    );
+    if (!stale.result) problems.push("a click on a stale enabled Make showed a copy");
+    if (stale.error !== null) problems.push(`a click on a stale enabled Make raised ${q(stale.error)}`);
+    if (!stale.disabled) problems.push("Make is enabled after a click while blocked");
+    const clicked = await renders();
+    if (clicked !== LOADED) problems.push(`a click on a stale enabled Make changed renders to ${clicked}`);
     row("H9 T at 400: Make is blocked, with the reason", problems.length ? problems.join("; ") : null);
 
     // H10 the position set to the centre leaves the block (the centre has no margin): the copy
