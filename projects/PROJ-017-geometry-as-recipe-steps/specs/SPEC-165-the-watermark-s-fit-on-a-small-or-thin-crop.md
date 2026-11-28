@@ -82,6 +82,19 @@ cost:
       estimated_usd: 10.57
       rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
       note: "Measured after the last code push (before the cost commit), from the session transcript (found by content), deduped by message.id (max output_tokens); 116 messages, all claude-sonnet-5-5, no subagents. Excludes this cost commit's own turn and the CI follow-up after it."
+    - cycle: punchlist
+      date: 2026-11-28
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 1720787
+      tokens_breakdown:
+        input: 46
+        cache_creation: 59783
+        cache_read: 1653877
+        output: 7081
+      estimated_usd: 0.83
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured after the last code push (before this record commit), from the session transcript (found by content), deduped by message.id (max output_tokens); 23 messages, all claude-sonnet-5-5. Excludes this record commit's own turn."
   totals:
     tokens_total: 0
     estimated_usd: 0
@@ -1224,6 +1237,25 @@ Taken 2026-11-28 01:20 UTC with `gh pr list --state open --json number,title,fil
 - **Follow-up work identified:**
   - `watermark_refusal_matches_native` stops at its first failing row, so a regression in the export names one row. Collecting the rows' failures would name all five.
   - The page's `index.html` has no style for `.blocked`; it uses `.hint`'s. A stronger look is a design call for the crop mode's DOM entry.
+
+### Punch list (verify)
+
+Wording only; no behaviour changed, so no re-verify. Pushed as `cedad8b`.
+
+- DEC-119 rule 3, last bullet, now reads:
+  - "a blocked plan offers no copy or recipe of its own, and `pixelRecipe` throws on a blocked edit;"
+  - "a copy made from an earlier form can still show if the form changed while that copy was being encoded, and it carries the mark."
+- `forcedEdit`'s comment: "Plans the edit with a check that accepts every size, so the mark stays at the ceiling. Asserts that the ceiling is the control's literal `size` and throws if not: a control whose literal is not the ceiling no longer tests the page's behaviour."
+- `FIT_ROWS` header: "the same edit with the mark at the ceiling: the size the page plans when every size is accepted."
+- Guard message: `` `the control's size ${size} is not the ceiling, ${edit.watermark.size}` ``.
+- M6 re-drive (applied to `recipe.js` in place, restored with `git checkout` and checked with `cmp`):
+  - `threw:` line: `FAIL fit F1 -- threw: the control's size 6 is not the ceiling, 10`.
+  - Red: C29, C30, R14, R15, R18, R19 (row failures) and F1, F2, F3, F4, F5, F7, F9, F12, F14, F15 (other failures). Matches verify's 16 rows exactly.
+  - Restored: green, 0 row failures, 0 other failures.
+- Parity, both modes exit 0: "16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 157 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures, K=1 (cap 78)".
+- N5: "PASS N5 the original's content moved left: red rows {R1,R2,R3,R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R20}, expected {R1,R2,R3,R4,R5,R6,R7,R8,R9,R10,R11,R12,R13,R14,R15,R16,R17,R20}, each on psnr, blocked rows {R18,R19} green".
+- CI at `cedad8b`: all 17 legs pass (3 OS builds, heic x2, lean, msrv, webp-lossy, wasm round-trip, ddphotos parity, build + browser smoke, cost-capture, DCO, front-matter, cargo-deny, plan, detect changed paths); 8 release jobs skipped. The `ddphotos-parity` log reads the same summary line as above.
+- System temp `ddphotos-*` folders: 0 before, 0 after.
 
 ### Build-phase reflection (3 questions, short answers)
 
