@@ -174,7 +174,7 @@ In build order.
   through a callback that the worker satisfies with a new `plan` message. A blocked plan disables
   Make, with the reason beside it, and renders nothing without the mark. 15 fit rows, 3 replay rows
   (R18 and R19 are blocked on 3.75× landscape and portrait originals), 5 export rows and 3 page rows.
-- [ ] (not yet written) — [M] **Crop on the page: the crop mode's DOM.** The second half of the entry
+- [ ] **SPEC-166** (framed 2026-11-28) — [M] **Crop on the page: the crop mode's DOM.** The second half of the entry
   above, split at SPEC-164's frame. The Crop button and the box over the oriented base (`meta.bytes`,
   shown at copy size and scaled by CSS), the preset, Swap, Reset and Done buttons, Pointer Events with
   `touch-action: none` on the box and handles, arrow keys and Alt+arrow, ARIA (`role="group"` box,
@@ -189,6 +189,18 @@ In build order.
   entry decides whether they end the drag or are ignored mid-drag.
   Found at SPEC-165's verify: `makeCopy` shows a copy made from an earlier form after the form changes, so the DOM entry also drops a Make reply whose plan is stale (`edit-page-stale-make-result`).
   **Reserved: SPEC-166** (2026-11-28, frame prompt `specs/prompts/SPEC-166-frame.md`).
+  **Split at frame (2026-11-28):** SPEC-166 is the half that draws no box, [S]: `makeCopy` drops a reply made
+  from an earlier form, Make stays disabled while a copy encodes (both driven on `main`), `cropReducer` ends a
+  drag on any action that changes the crop (Swap, keys), and `DDPHOTOS_EDIT_DIR` lets both harnesses run a
+  scratch copy. The box is the next entry. See SPEC-166's `## Frame`.
+- [ ] (not yet written) — [M] **Crop on the page: the crop box.** The second half of the entry above, split at
+  SPEC-166's frame. The Crop button and the box over the oriented base (`meta.bytes`), presets, Swap, Reset and
+  Done, Pointer Events with `touch-action: none` and `setPointerCapture`, keys, ARIA, the live size line and the
+  live note from a `plan` per move (0.4 ms median at SPEC-166's frame), Crop disabled while a copy encodes, handle
+  hit areas inside `.frame` (a corner on the image's edge was not hit in the prototype), and the README's Crop
+  row and reworded "No crop …" limit. Its page rows and mutants are planned in SPEC-166's `## Frame` (D1–D5,
+  D2b, T1–T4, K1–K4, O1–O3, E1, B1, A1; M1–M5, M9–M13). After SPEC-166. Key binding per SPEC-166's maintainer
+  question 2.
 - [ ] (not yet written) — [S] **Straighten on the page.** An angle control emitting a
   `rotate` step in `crop-to-fit` mode, ordered before `crop` so a straighten-then-crop is the
   natural flow. Parity rows within STAGE-059's stated bound. Waits for STAGE-059.
@@ -208,7 +220,7 @@ In build order.
   no gate for the bundle the page actually loads. Add a slim baseline and tolerance, or say in the
   Success Criteria that the full build's gate stands in for it. Found at SPEC-161's frame.
 
-**Count:** 6 resolved (5 shipped specs, 1 folded) / 0 active / 4 pending — re-derived 2026-11-28 at SPEC-165's ship, over the Spec Backlog section, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (5), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (0) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (4)
+**Count:** 6 resolved (5 shipped specs, 1 folded) / 1 active / 4 pending — re-derived 2026-11-28 at SPEC-166's frame (split: the crop box filed as a new pending entry), over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (5), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (1) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (4)
 
 ## Design Notes
 
