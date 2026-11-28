@@ -7,7 +7,7 @@
 task:
   id: SPEC-166
   type: story                      # epic | story | task | bug | chore
-  cycle: frame  # frame | design | build | verify | ship
+  cycle: design  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: S                    # S | M | L  (L means split it)
@@ -522,6 +522,19 @@ preview, plan and Make. It is the rule SPEC-165's reflection (iii) asked for.
    again." as a note. The alternative: drop it silently.
 5. **Crop while a copy is encoding.** Recommend: Crop is disabled until the copy is made, because a
    plan waits 674 ms or more behind an encode.
+
+### Maintainer rulings (2026-11-28)
+
+All five recommendations accepted.
+1. **Split.** This spec is A, [S]: the stale Make reply, the double Make, the reducer rule "an action
+   that changes the crop ends the drag", and `DDPHOTOS_EDIT_DIR`. It draws no box. The crop box is B,
+   [M], the next STAGE-060 entry, and lands after A.
+2. **Keys (B).** Arrows move the box, and Shift+arrow moves it 10 px. The bottom-right corner is
+   focusable on its own, and arrows on it resize. No Alt binding and no Ctrl binding.
+3. **`pointercancel` (B).** It is `drag-end`: the box keeps its last move. No new reducer action.
+4. **A dropped Make (A).** The page shows the note "The form changed while the copy was being made.
+   Make it again."
+5. **Crop while a copy encodes (B).** Crop is disabled until the copy is made.
 
 ## Inputs
 

@@ -193,6 +193,9 @@ In build order.
   from an earlier form, Make stays disabled while a copy encodes (both driven on `main`), `cropReducer` ends a
   drag on any action that changes the crop (Swap, keys), and `DDPHOTOS_EDIT_DIR` lets both harnesses run a
   scratch copy. The box is the next entry. See SPEC-166's `## Frame`.
+  **Ruled 2026-11-28:** all five frame recommendations accepted (split; arrows plus a focusable corner,
+  no Alt; `pointercancel` keeps the last move; a dropped Make shows a note; Crop disabled while a copy
+  encodes). See SPEC-166's "Maintainer rulings".
 - [ ] (not yet written) — [M] **Crop on the page: the crop box.** The second half of the entry above, split at
   SPEC-166's frame. The Crop button and the box over the oriented base (`meta.bytes`), presets, Swap, Reset and
   Done, Pointer Events with `touch-action: none` and `setPointerCapture`, keys, ARIA, the live size line and the
