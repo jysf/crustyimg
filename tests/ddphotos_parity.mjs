@@ -918,7 +918,7 @@ function reportReplay({ rows }) {
 //
 //   [id, input, box or null, size, text, watermark size, gravity, output size, mark, control]
 // mark: `[size, capped]`, or "blocked" when no size fits. control: null, or `[size, refusal]`,
-// the same edit with the mark forced to the size the page asked for before the check existed.
+// the same edit with the mark at the ceiling: the size the page plans when every size is accepted.
 // Natively that must be refused with exactly the refusal, and in wasm `transform` must throw it.
 const FIT_ROWS = [
   // Coverage: today's size 6 covers 5.05 % of the 400×60 copy, whatever the position.
@@ -977,13 +977,13 @@ function markOf(edit) {
   return wm ? `${wm.size}${wm.capped ? " capped" : ""}` : "none";
 }
 
-/// The edit the page would have planned before the engine's check: the check accepts every size,
-/// so the plan keeps the ceiling, and `size` is then forced to the control's literal. A control
-/// whose literal is not the ceiling is not a control for today's behaviour: it throws.
+/// Plans the edit with a check that accepts every size, so the mark stays at the ceiling. Asserts
+/// that the ceiling is the control's literal `size` and throws if not: a control whose literal is
+/// not the ceiling no longer tests the page's behaviour.
 function forcedEdit(recipes, photo, form, crop, size) {
   const edit = recipes.planEdit(photo, form, crop, () => undefined);
   if (edit.watermark.size !== size) {
-    throw new Error(`the control's size ${size} is not the size asked for today, ${edit.watermark.size}`);
+    throw new Error(`the control's size ${size} is not the ceiling, ${edit.watermark.size}`);
   }
   return edit;
 }

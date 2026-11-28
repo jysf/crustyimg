@@ -56,7 +56,9 @@ tags:
    - the page renders nothing without the mark: the preview is the published photo;
    - Make is disabled, with a sentence naming the ways out (a larger crop or size, shorter text, or
      the watermark off);
-   - no recipe is offered, and `pixelRecipe` throws on a blocked edit.
+   - a blocked plan offers no copy or recipe of its own, and `pixelRecipe` throws on a blocked edit;
+   - a copy made from an earlier form can still show if the form changed while that copy was being
+     encoded, and it carries the mark.
 
    The page never makes an unmarked copy on its own. A copy made with the watermark on always carries
    it.
