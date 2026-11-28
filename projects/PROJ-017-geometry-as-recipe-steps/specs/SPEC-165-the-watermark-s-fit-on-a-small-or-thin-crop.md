@@ -7,7 +7,7 @@
 task:
   id: SPEC-165
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: M                    # S | M | L  (L means split it)
@@ -69,6 +69,19 @@ cost:
       estimated_usd: 15.72
       rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
       note: "Measured after the design push (258e49f), from the session transcript (found by content), deduped by message.id (max output_tokens); 98 messages, all claude-opus-5-5, no subagents. Excludes this cost commit's own turn."
+    - cycle: build
+      date: 2026-11-28
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 26346959
+      tokens_breakdown:
+        input: 234
+        cache_creation: 294463
+        cache_read: 25940092
+        output: 112170
+      estimated_usd: 10.57
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured after the last code push (before the cost commit), from the session transcript (found by content), deduped by message.id (max output_tokens); 116 messages, all claude-sonnet-5-5, no subagents. Excludes this cost commit's own turn and the CI follow-up after it."
   totals:
     tokens_total: 0
     estimated_usd: 0
@@ -1117,7 +1130,7 @@ Taken 2026-11-28 01:20 UTC with `gh pr list --state open --json number,title,fil
   - `DEC-119` — The edit page asks the engine whether its watermark fits, and blocks Make when no size does
 - **Files this diff touches** — 14, from `git diff --name-only origin/main...HEAD`. That is the 13 files
   in `## Outputs` plus `scripts/wasm-ci-check.sh` (a deviation, below), and the count does not include this spec, which the cost commit adds.
-  - `scripts/wasm-ci-check.sh` — `FULL_COUNT` 56 to 57 and `SLIM_COUNT` 54 to 55, the wasm test count pinned by CI; the new `watermark_refusal_matches_native` is one more test
+  - `scripts/wasm-ci-check.sh` — `FULL_COUNT` 56 to 57 and `SLIM_COUNT` 54 to 55, the wasm test count pinned by CI, and the `--self-test` rows that quote them; the new `watermark_refusal_matches_native` is one more test
   - `src/operation/mod.rs` — `refusal_at` (`pub(crate)`) holds the old `refusal` body; `refusal` calls it; one unit test
   - `src/wasm.rs` — the `watermarkRefusal` export
   - `tests/wasm_roundtrip.rs` — E1–E5 as `watermark_refusal_matches_native`
@@ -1204,7 +1217,7 @@ Taken 2026-11-28 01:20 UTC with `gh pr list --state open --json number,title,fil
   - The fit rows' controls assert that the literal control size is `watermarkSize`'s ceiling (`forcedEdit`). The spec did not ask for that guard. It makes M6 red on nine more rows than the spec lists (above).
   - H9 gained the stale-click check (AC-9). The spec lists H9's facts and does not mention it.
   - `cargo clippy` flagged the explicit tuple type of the unit test and the wasm test (`clippy::type_complexity`); the annotation is gone and the types are inferred.
-  - CI's `wasm round-trip tests` leg failed on the first push (`slim set: 55 passed, expected 54`) because the test count is pinned in `scripts/wasm-ci-check.sh`, a file not in `## Outputs`. I updated the two counts. I did not read that script before pushing.
+  - CI's `wasm round-trip tests` leg failed on the first push (`slim set: 55 passed, expected 54`) because the test count is pinned in `scripts/wasm-ci-check.sh`, a file not in `## Outputs`. I updated the two counts, which then failed the same job's `--self-test` (front-matter validation leg) until its literal rows moved too. I did not read that script before pushing.
   - `just decisions-audit` was run and did not finish in two minutes (it appeared to wait on something), so I stopped it and ran no audit. DEC-119 follows DEC-118's layout by hand.
   - My first `cargo test --lib` used the worktree's default `target/`, not a scratch `CARGO_TARGET_DIR`. It was deleted at the end.
   - `just ddphotos-parity` builds under the worktree's `target/ddphotos-parity`, as its recipe sets `CARGO_TARGET_DIR` itself, so those builds were not in the scratchpad.
