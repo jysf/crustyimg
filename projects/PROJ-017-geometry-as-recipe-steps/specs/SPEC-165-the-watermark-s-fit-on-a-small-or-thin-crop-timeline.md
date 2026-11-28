@@ -21,5 +21,10 @@ Cycle prompts live in `prompts/SPEC-165-<cycle>.md`.
 - [x] **build** (2026-11-28, `prompts/SPEC-165-build.md`, Sonnet, $10.57): draft PR #275. 14/14 ACs;
   parity 15 fit + 20 replay rows green both modes, page 11 rows; slim wasm +966 B brotli (Mac). M6 and
   M10 red on more rows than the spec lists; AC-9 gained H9's stale-click row and M12.
-- [~] **verify** (`prompts/SPEC-165-verify.md`, Opus)
+- [x] **verify** (2026-11-28, `prompts/SPEC-165-verify.md`, Opus, $8.77): PUNCH LIST, wording only, no
+  re-verify. Export 1,000/1,000 vs native; planEdit 12,000/12,000 vs an independent model; 0/180 CLI
+  refusals on edge edits (a sample); no unmarked output on five Chrome races; CI 17/17 at `c631e7c`.
+  One path breaks AC-7's wording: a Make in flight, then a blocked edit, shows the earlier marked copy.
+- [~] **punch list** (`prompts/SPEC-165-punchlist.md`, Sonnet): DEC-119 rule 3, `forcedEdit`'s doc,
+  the `FIT_ROWS` comment and the guard's message; M6 re-driven for ship's table.
 - [ ] **ship**
