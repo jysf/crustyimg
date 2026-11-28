@@ -28,4 +28,4 @@ Cycle prompts live in `prompts/SPEC-165-<cycle>.md`.
 - [x] **punch list** (2026-11-28, `prompts/SPEC-165-punchlist.md`, Sonnet, $1.26): `d07aea4`. DEC-119 rule 3, `forcedEdit`'s doc, the `FIT_ROWS` comment and the guard message
   ("is not the ceiling"); M6 re-driven, 16 rows, matching verify. CI 17/17 at `cedad8b`.
 - [x] **merge** (2026-11-28, maintainer) — PR #275 as 5ac1834f54869545c8d8e50157168a7bf2128d7b, head b25b22c299370a226863bc8b4b1fbac3c57c9339.
-- [x] **ship** (2026-11-28, `prompts/SPEC-165-ship.md`, Sonnet): merged as 5ac1834f, PR #275; total cost $45.79 over six sessions.
+- [x] **ship** (2026-11-28, `prompts/SPEC-165-ship.md`, Sonnet): merged as 5ac1834f, PR #275; total cost $46.60 over six sessions.
