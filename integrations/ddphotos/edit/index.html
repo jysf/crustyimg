@@ -93,8 +93,8 @@
                 </label>
               </div>
               <p id="wm-capped" class="hint" hidden>
-                Made smaller to fit this photo: at the chosen size the text would be wider
-                than the image.
+                Made smaller to fit this photo: at the chosen size the watermark would not fit,
+                or would cover too much of the image.
               </p>
               <label>
                 Opacity <output id="wm-opacity-out">60%</output>
@@ -132,7 +132,13 @@
             </p>
           </fieldset>
 
-          <button id="make" type="submit" disabled>Make the copy</button>
+          <p id="make-blocked" class="hint blocked" role="status" hidden>
+            The watermark does not fit this copy at any size, so the copy cannot be made with
+            it. Make the crop or the size larger, use shorter text, or turn the watermark off.
+          </p>
+          <button id="make" type="submit" aria-describedby="make-blocked" disabled>
+            Make the copy
+          </button>
         </form>
 
         <section id="result" class="result" hidden aria-live="polite">

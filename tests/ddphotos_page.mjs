@@ -292,7 +292,7 @@ async function run(args, chromePath) {
     // with the reason, and nothing is rendered. The watermark and the size change in one tick.
     await read(
       `(() => { ${byId("wm-on")}.checked = true; ${byId("size")}.value = "400"; ` +
-        `for (const id of ["wm-on", "size"]) ${byId(id)}.dispatchEvent(new Event("input", { bubbles: true })); })()`,
+        `for (const id of ["wm-on", "size"]) document.getElementById(id).dispatchEvent(new Event("input", { bubbles: true })); })()`,
     );
     await waitFor(`!${byId("make-blocked")}.hidden && ${byId("busy")}.hidden`, "the blocked message on T");
     const held = await read(
