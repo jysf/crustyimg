@@ -18,6 +18,8 @@ Cycle prompts live in `prompts/SPEC-165-<cycle>.md`.
   message. A blocked plan disables Make, with the reason beside it, and renders nothing unmarked.
   15 fit, 3 replay, 5 export and 3 page rows, all literal and driven; portrait originals driven
   (at most 1 px per side).
-- [~] **build** (`prompts/SPEC-165-build.md`, Sonnet)
-- [ ] **verify**
+- [x] **build** (2026-11-28, `prompts/SPEC-165-build.md`, Sonnet, $10.57): draft PR #275. 14/14 ACs;
+  parity 15 fit + 20 replay rows green both modes, page 11 rows; slim wasm +966 B brotli (Mac). M6 and
+  M10 red on more rows than the spec lists; AC-9 gained H9's stale-click row and M12.
+- [~] **verify** (`prompts/SPEC-165-verify.md`, Opus)
 - [ ] **ship**
