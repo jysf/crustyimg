@@ -18,6 +18,14 @@ Cycle prompts live in `prompts/SPEC-165-<cycle>.md`.
   message. A blocked plan disables Make, with the reason beside it, and renders nothing unmarked.
   15 fit, 3 replay, 5 export and 3 page rows, all literal and driven; portrait originals driven
   (at most 1 px per side).
-- [~] **build** (`prompts/SPEC-165-build.md`, Sonnet)
-- [ ] **verify**
+- [x] **build** (2026-11-28, `prompts/SPEC-165-build.md`, Sonnet, $10.57): draft PR #275. 14/14 ACs;
+  parity 15 fit + 20 replay rows green both modes, page 11 rows; slim wasm +966 B brotli (Mac). M6 and
+  M10 red on more rows than the spec lists; AC-9 gained H9's stale-click row and M12.
+- [x] **verify** (2026-11-28, `prompts/SPEC-165-verify.md`, Opus, $8.77): PUNCH LIST, wording only, no
+  re-verify. Export 1,000/1,000 vs native; planEdit 12,000/12,000 vs an independent model; 0/180 CLI
+  refusals on edge edits (a sample); no unmarked output on five Chrome races; CI 17/17 at `c631e7c`.
+  One path breaks AC-7's wording: a Make in flight, then a blocked edit, shows the earlier marked copy.
+- [x] **punch list** (2026-11-28, `prompts/SPEC-165-punchlist.md`, Sonnet, $0.83 before its record
+  commit): `d07aea4`. DEC-119 rule 3, `forcedEdit`'s doc, the `FIT_ROWS` comment and the guard message
+  ("is not the ceiling"); M6 re-driven, 16 rows, matching verify. CI 17/17 at `cedad8b`.
 - [ ] **ship**
