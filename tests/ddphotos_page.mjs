@@ -336,9 +336,9 @@ async function shown(start, renders) {
   return problems.length ? problems.join("; ") : null;
 }
 
-/// Run a harness with DDPHOTOS_EDIT_DIR set to `dir` and one argument, and return what it said.
+/// Run a harness with DDPHOTOS_EDIT_DIR set to `dir` and at most one argument, and return what it said.
 function runHarness(file, dir, arg) {
-  const r = spawnSync(process.execPath, [join(HERE, file), arg], {
+  const r = spawnSync(process.execPath, [join(HERE, file), ...(arg ? [arg] : [])], {
     env: { ...process.env, DDPHOTOS_EDIT_DIR: dir },
     encoding: "utf8",
     timeout: 60_000,
@@ -612,7 +612,7 @@ async function run(args, chromePath) {
     const problems21 = [];
     try {
       for (const file of ["ddphotos_parity.mjs", "ddphotos_page.mjs"]) {
-        const empty = runHarness(file, emptyDir, "--no-such-flag");
+        const empty = runHarness(file, emptyDir);
         const want = `FAIL DDPHOTOS_EDIT_DIR ${emptyDir} has no edit.js or recipe.js`;
         if (empty.status !== 1 || !empty.err.includes(want)) {
           problems21.push(`${file} on an empty dir: exit ${empty.status}, ${q(empty.err.trim().split("\n")[0])}`);
