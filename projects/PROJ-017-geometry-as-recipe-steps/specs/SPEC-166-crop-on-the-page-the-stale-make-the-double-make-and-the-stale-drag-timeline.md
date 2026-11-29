@@ -22,5 +22,8 @@ Cycle prompts live in `prompts/SPEC-166-<cycle>.md`.
   11/11 ACs. Parity 173 crop-mode rows, page 21 rows, both 0 failed; red baseline through the override matched the spec.
   Mutants match except M7b (also red on H17) and M14 (matched after `4e47274b` made H21's empty-dir run argument-less).
   Its "prompt not on main" finding is wrong (`26aec819` is the merge base). Build $4.45.
-- [ ] **verify** (2026-11-28, `prompts/SPEC-166-verify.md`, Opus; `just wt verify/spec-166 -- --model opus`)
-- [ ] **ship** (`prompts/SPEC-166-ship.md`)
+- [x] **verify** (2026-11-28, `prompts/SPEC-166-verify.md`, Opus): APPROVED at `268f730b`, no punch items. 15 timed races
+  plus format/watermark/text changes all dropped with the note; reducer matched its own model over ~68.6k steps (controls 532/500
+  mismatches); H21 with the checks swapped goes red, so `4e47274b` doesn't weaken it. Ship fixes the M7b cell (+H17) and H21's
+  CI cost (0.17 s). PR marked ready by the orchestrator 2026-11-28. Verify $5.10.
+- [ ] **ship** (2026-11-28, `prompts/SPEC-166-ship.md`, Sonnet; `just wt docs/spec-166-ship -- --model sonnet`) — after the merge
