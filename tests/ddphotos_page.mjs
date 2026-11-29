@@ -9,7 +9,13 @@
 // Protocol (scripts/lib/chrome.mjs, no browser driver).
 //
 // The render counter is a script injected before the page's own, wrapping
-// Worker.prototype.postMessage, so the page carries no test hook.
+// Worker.prototype.postMessage, so the page carries no test hook. So are the helpers that
+// change the form just after the page sends a message, or rewrite that message (afterPost),
+// and that record every state the Make button passes through (WATCH).
+//
+// It checks that the page shows a copy only if the form on screen is the one the copy was
+// made from, that Make stays disabled while a copy is being made and comes back after a
+// failed one, and that DDPHOTOS_EDIT_DIR names itself and rejects a path without the page.
 //
 // Run:  node tests/ddphotos_page.mjs --pkg <slim pkg dir> [--keep]
 // `just ddphotos-page` builds the package and runs it; CI runs it after the parity step.
@@ -17,6 +23,7 @@
 // There is no skip path: no Chrome, a CHROME that does not exist, a missing package, a
 // failed wait or any failed row exits 1.
 
+import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -27,7 +34,22 @@ import { startServer } from "../scripts/serve.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
-const EDIT_DIR = join(ROOT, "integrations/ddphotos/edit");
+// DDPHOTOS_EDIT_DIR points the run at another copy of the page, such as a scratch copy with a
+// mutant in it, so a control never edits the real files. A run on another copy says so on its
+// first line and in its summary line, so it cannot pass for a run on the page itself. CI never
+// sets it.
+const EDIT_DIR_OVERRIDE = process.env.DDPHOTOS_EDIT_DIR;
+const EDIT_DIR =
+  EDIT_DIR_OVERRIDE === undefined ? join(ROOT, "integrations/ddphotos/edit") : resolve(EDIT_DIR_OVERRIDE);
+const OVERRIDDEN = EDIT_DIR_OVERRIDE === undefined ? "" : `; EDIT_DIR overridden: ${EDIT_DIR}`;
+if (EDIT_DIR_OVERRIDE !== undefined) {
+  console.log(`EDIT_DIR overridden: ${EDIT_DIR}`);
+  const missing = ["edit.js", "recipe.js"].filter((f) => !existsSync(join(EDIT_DIR, f)));
+  if (missing.length) {
+    console.error(`FAIL DDPHOTOS_EDIT_DIR ${EDIT_DIR} has no ${missing.join(" or ")}`);
+    process.exit(1);
+  }
+}
 const FIXTURES = join(HERE, "fixtures/ddphotos");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -49,6 +71,9 @@ const BLOCKED_TEXT =
   "Make the crop or the size larger, use shorter text, or turn the watermark off.";
 const PUBLISHED_T = "/albums/test/full/photo_thin.webp";
 
+// The note the page shows in place of a copy made from a form that has since changed.
+const STALE_COPY = "The form changed while the copy was being made. Make it again.";
+
 // The CLI recipe for photo W at 800 px, JPEG, no watermark (what H3 leaves the form at).
 const RECIPE_W_800 =
   'version = "2"\nformat = "jpeg"\n\n[[step]]\nop = "auto-orient"\n\n' +
@@ -60,7 +85,7 @@ let rows = 0;
 let failed = 0;
 
 function finish() {
-  console.log(`ddphotos-page: ${rows} rows, ${failed} failed`);
+  console.log(`ddphotos-page: ${rows} rows, ${failed} failed${OVERRIDDEN}`);
   return failed === 0 ? 0 : 1;
 }
 
@@ -208,6 +233,118 @@ function row(name, problem) {
 }
 
 const expectEqual = (got, want, label = "") => (got === want ? null : `${label}${got}, expected ${want}`);
+
+// ── helpers for the form-changed-mid-make rows ───────────────────────────────
+
+const W_URL_PATH = "/edit/index.html?album=test&photo=1";
+const setControl = (id, value) =>
+  `(() => { const e = ${byId(id)}; e.value = ${q(value)}; e.dispatchEvent(new Event("input", { bubbles: true })); })()`;
+const CLICK_MAKE = `${byId("make")}.click()`;
+
+/// Open W in a new document and prove it is W's fresh document before the row reads anything
+/// (a navigation can leave a poll reading the page before): the URL, a fresh render counter
+/// and W's upright size.
+async function openW(label) {
+  await open(W_URL_PATH);
+  await waitForFirstPreview(label);
+  const seen = await read(
+    `({ href: location.href, renders: JSON.stringify(window.__renders), size: ${byId("cli-size")}.textContent })`,
+  );
+  if (seen.href !== `${baseUrl}${W_URL_PATH}` || seen.renders !== LOADED || seen.size !== "1600 × 1071") {
+    throw new Stop(`${label}: not W's fresh document: ${q(seen)}`);
+  }
+}
+
+/// When the page next posts a message of `type`, optionally rewrite it with the expression
+/// `edit` (the message is `m`), then run `js` in the page `ms` later. One shot: it removes itself.
+/// It wraps the render counter's wrapper, so the message is still counted.
+async function afterPost(type, ms, js, edit = "m") {
+  await read(`(() => {
+    const inner = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (m, ...rest) {
+      if (!m || m.type !== ${q(type)}) return inner.call(this, m, ...rest);
+      Worker.prototype.postMessage = inner;
+      window.__hookAt = performance.now();
+      const out = ${edit};
+      ${js ? `setTimeout(() => { ${js} }, ${ms});` : ""}
+      return inner.call(this, out, ...rest);
+    };
+  })()`);
+}
+
+/// Record each state the Make button is in, as `idle` or `encoding` (by its text) with
+/// `+enabled` when it is not disabled, with the time. A MutationObserver sees every change, so
+/// a window of a few milliseconds is not missed the way a poll would miss it; it reads the button
+/// once per batch of changes, so changes made in one tick are one state.
+const WATCH = `(() => {
+  const b = ${byId("make")};
+  window.__states = [];
+  const note = () => {
+    const state = (b.textContent.startsWith("Encoding") ? "encoding" : "idle") + (b.disabled ? "" : "+enabled");
+    window.__states.push({ state, at: performance.now() });
+  };
+  note();
+  new MutationObserver(note).observe(b, { attributes: true, childList: true, characterData: true, subtree: true });
+})()`;
+
+const watched = async () => (await read("window.__states")).map((x) => x.state);
+const journey = (states) => states.filter((st, i) => i === 0 || st !== states[i - 1]).join(" > ");
+
+/// Wait until the copy is over and the page has gone quiet: the make is counted, the button is
+/// back to "Make the copy", the preview is not busy, then 400 ms for a preview still to start.
+/// It waits for neither `#result` nor `#error`: a dropped copy shows neither.
+async function settle(label, makes) {
+  await waitFor(
+    `window.__renders.make === ${makes} && ${byId("make")}.textContent === "Make the copy" && ${byId("busy")}.hidden`,
+    label,
+    120_000,
+  );
+  await sleep(400);
+}
+
+/// What the page shows of a copy: the result's summary line (null while hidden), and the
+/// error box as `class: text` (null while hidden).
+const readShown = () =>
+  read(
+    `({ result: ${byId("result")}.hidden ? null : ${byId("result-summary")}.textContent, ` +
+      `note: ${byId("error")}.hidden ? null : ${byId("error")}.className + ": " + ${byId("error")}.textContent, ` +
+      `enabled: !${byId("make")}.disabled, text: ${byId("make")}.textContent })`,
+  );
+
+/// The problems with a dropped copy: the result is hidden, the box holds the stale-copy note,
+/// the renders are `renders`, and Make is enabled again. Null when there are none.
+async function dropped(renders) {
+  const o = await readShown();
+  const problems = [];
+  if (o.result !== null) problems.push(`the result shows ${q(o.result)}`);
+  if (o.note !== `note: ${STALE_COPY}`) problems.push(`the note is ${q(o.note)}`);
+  const got = await read("JSON.stringify(window.__renders)");
+  if (got !== renders) problems.push(`renders ${got}, expected ${renders}`);
+  if (!o.enabled || o.text !== "Make the copy") problems.push(`Make is ${o.enabled ? "enabled" : "disabled"}, reading ${q(o.text)}`);
+  return problems.length ? problems.join("; ") : null;
+}
+
+/// The problems with a copy that should be shown: the summary starts `start`, there is no note,
+/// and the renders are `renders`.
+async function shown(start, renders) {
+  const o = await readShown();
+  const problems = [];
+  if (o.result === null || !o.result.startsWith(start)) problems.push(`the result is ${q(o.result)}`);
+  if (o.note !== null) problems.push(`the note is ${q(o.note)}`);
+  const got = await read("JSON.stringify(window.__renders)");
+  if (got !== renders) problems.push(`renders ${got}, expected ${renders}`);
+  return problems.length ? problems.join("; ") : null;
+}
+
+/// Run a harness with DDPHOTOS_EDIT_DIR set to `dir` and one argument, and return what it said.
+function runHarness(file, dir, arg) {
+  const r = spawnSync(process.execPath, [join(HERE, file), arg], {
+    env: { ...process.env, DDPHOTOS_EDIT_DIR: dir },
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  return { status: r.status, out: r.stdout ?? "", err: r.stderr ?? "" };
+}
 
 // ── the run ──────────────────────────────────────────────────────────────────
 
@@ -363,6 +500,134 @@ async function run(args, chromePath) {
       "the block to clear on T",
     );
     row("H11 T: turning the watermark off clears the block", null);
+
+    // H12-H21: the copy shown is the one made from the form on screen. Each row opens its own W
+    // document, so a change made in one never reaches the next.
+
+    // H12 and H15 an AVIF copy is encoding when the size changes 20 ms after the make is sent. The
+    // plan the change schedules waits in the worker's queue until the encode's first await, and
+    // its reply used to re-enable Make while the button still read "Encoding".
+    await openW("H12");
+    await read(setControl("format", "avif"));
+    await read(WATCH);
+    await afterPost("make", 20, setControl("size", "400"));
+    await read(CLICK_MAKE);
+    await settle("the AVIF copy to end on W", 1);
+    row("H12 an AVIF copy made from an earlier form is not shown", await dropped('{"load":1,"preview":2,"make":1}'));
+    const avifStates = await watched();
+    row(
+      "H15 Make stays disabled while an AVIF copy encodes",
+      avifStates.includes("encoding+enabled") || !avifStates.includes("encoding")
+        ? `the button went ${journey(avifStates)}`
+        : null,
+    );
+
+    // H13 the same with a JPEG copy.
+    await openW("H13");
+    await afterPost("make", 20, setControl("size", "400"));
+    await read(CLICK_MAKE);
+    await settle("the JPEG copy to end on W", 1);
+    row("H13 a JPEG copy made from an earlier form is not shown", await dropped('{"load":1,"preview":2,"make":1}'));
+
+    // H14 a PNG copy at 400 px is made in about 110 ms, so its reply lands before the 200 ms
+    // debounce has run the preview for a change made as it began. The row fails if the copy took
+    // 200 ms or more: then it did not test that window.
+    await openW("H14");
+    await read(setControl("format", "png"));
+    await read(setControl("size", "400"));
+    await waitFor(
+      `window.__renders.preview === 2 && ${byId("busy")}.hidden && !${byId("make")}.disabled`,
+      "the preview at 400 px on W",
+    );
+    await read(WATCH);
+    await afterPost("make", 0, setControl("size", "800"));
+    await read(CLICK_MAKE);
+    await settle("the PNG copy to end on W", 1);
+    let problem = await dropped('{"load":1,"preview":3,"make":1}');
+    const hookAt = await read("window.__hookAt");
+    const back = (await read("window.__states")).find((x) => x.at > hookAt && x.state === "idle+enabled");
+    const took = back ? back.at - hookAt : null;
+    if (took === null || took >= 200) {
+      const slow = `the make took ${took === null ? "an unknown time" : `${Math.round(took)} ms`}, not under 200 ms, so the row did not test the window before the preview's debounce`;
+      problem = problem ? `${problem}; ${slow}` : slow;
+    }
+    row("H14 a copy that lands inside the debounce is not shown", problem);
+
+    // H20 a format change schedules no preview, so only the form's own `input` can mark the copy stale.
+    await openW("H20");
+    await afterPost("make", 20, setControl("format", "png"));
+    await read(CLICK_MAKE);
+    await settle("the JPEG copy to end on W", 1);
+    row("H20 a copy made before a format change is not shown", await dropped('{"load":1,"preview":1,"make":1}'));
+
+    // H16 the size changes while Make's own plan is in flight: the plan is stale, so nothing is made.
+    await openW("H16");
+    await read(`(() => { ${CLICK_MAKE}; ${setControl("size", "400")}; })()`);
+    // Nothing is made, so there may be no end to wait for: a timeout here is not a failure.
+    await waitFor(
+      `!${byId("error")}.hidden && ${byId("make")}.textContent === "Make the copy"`,
+      "the stale plan's note on W",
+      15_000,
+    ).catch(() => {});
+    await sleep(1500);
+    row("H16 a change during Make's plan makes nothing", await dropped('{"load":1,"preview":2,"make":0}'));
+
+    // H17 control: the size changes in the same tick as Make, and the preview's debounce runs out while
+    // the copy is encoding. Nothing changed after the click, so the copy is shown.
+    await openW("H17");
+    await read(`(() => { ${setControl("size", "400")}; ${CLICK_MAKE}; })()`);
+    await settle("the control JPEG copy to end on W", 1);
+    row("H17 a copy made while the preview's debounce runs out is shown", await shown("400 × 268 · JPEG", '{"load":1,"preview":2,"make":1}'));
+
+    // H18 control: Make is pressed as the preview's message is sent, so a preview is in flight.
+    await openW("H18");
+    await afterPost("preview", 0, CLICK_MAKE);
+    await read(setControl("size", "400"));
+    await settle("the control JPEG copy to end on W", 1);
+    row("H18 a copy made while a preview is in flight is shown", await shown("400 × 268 · JPEG", '{"load":1,"preview":2,"make":1}'));
+
+    // H19 a failed make brings Make back: the make's recipe is spoilt on its way to the worker.
+    await openW("H19");
+    await afterPost("make", 0, "", '({ ...m, recipe: "not a recipe" })');
+    await read(WATCH);
+    await read(CLICK_MAKE);
+    // A plain loop, not waitFor: waitFor stops at once on an error box, which is what this waits for.
+    const failDeadline = Date.now() + 30_000;
+    while (Date.now() < failDeadline) {
+      const o = await readShown();
+      if (o.note !== null && o.text === "Make the copy") break;
+      await sleep(100);
+    }
+    const failed19 = await readShown();
+    const problems19 = [];
+    if (failed19.note === null || !failed19.note.startsWith("error: Could not make the copy:")) {
+      problems19.push(`the error box is ${q(failed19.note)}`);
+    }
+    if (!failed19.enabled) problems19.push(`Make is disabled after the failure (${journey(await watched())})`);
+    if (failed19.result !== null) problems19.push(`the result shows ${q(failed19.result)}`);
+    row("H19 a failed make brings Make back", problems19.length ? problems19.join("; ") : null);
+
+    // H21 DDPHOTOS_EDIT_DIR names itself first, and a path without the page exits 1.
+    const emptyDir = mkdtempSync(join(tmpdir(), "ddphotos-page-empty-"));
+    const problems21 = [];
+    try {
+      for (const file of ["ddphotos_parity.mjs", "ddphotos_page.mjs"]) {
+        const empty = runHarness(file, emptyDir, "--no-such-flag");
+        const want = `FAIL DDPHOTOS_EDIT_DIR ${emptyDir} has no edit.js or recipe.js`;
+        if (empty.status !== 1 || !empty.err.includes(want)) {
+          problems21.push(`${file} on an empty dir: exit ${empty.status}, ${q(empty.err.trim().split("\n")[0])}`);
+        }
+        const named = runHarness(file, EDIT_DIR, "--no-such-flag");
+        const first = named.out.split("\n")[0];
+        if (first !== `EDIT_DIR overridden: ${EDIT_DIR}`) problems21.push(`${file} first line ${q(first)}`);
+      }
+    } finally {
+      rmSync(emptyDir, { recursive: true, force: true });
+    }
+    row(
+      "H21 DDPHOTOS_EDIT_DIR names itself, and a path without the page exits 1",
+      problems21.length ? problems21.join("; ") : null,
+    );
 
     // H8 nothing threw on the page.
     row("H8 no page errors", exceptions.length === 0 ? null : exceptions.join(" | "));

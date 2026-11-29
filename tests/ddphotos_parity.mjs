@@ -30,7 +30,22 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
-const EDIT_DIR = join(ROOT, "integrations/ddphotos/edit");
+// DDPHOTOS_EDIT_DIR points the run at another copy of the page, such as a scratch copy with a
+// mutant in it, so a control never edits the real files. A run on another copy says so on its
+// first line and in its summary line, so it cannot pass for a run on the page itself. CI never
+// sets it.
+const EDIT_DIR_OVERRIDE = process.env.DDPHOTOS_EDIT_DIR;
+const EDIT_DIR =
+  EDIT_DIR_OVERRIDE === undefined ? join(ROOT, "integrations/ddphotos/edit") : resolve(EDIT_DIR_OVERRIDE);
+const OVERRIDDEN = EDIT_DIR_OVERRIDE === undefined ? "" : `; EDIT_DIR overridden: ${EDIT_DIR}`;
+if (EDIT_DIR_OVERRIDE !== undefined) {
+  console.log(`EDIT_DIR overridden: ${EDIT_DIR}`);
+  const missing = ["edit.js", "recipe.js"].filter((f) => !existsSync(join(EDIT_DIR, f)));
+  if (missing.length) {
+    console.error(`FAIL DDPHOTOS_EDIT_DIR ${EDIT_DIR} has no ${missing.join(" or ")}`);
+    process.exit(1);
+  }
+}
 const FIXTURES = join(HERE, "fixtures/ddphotos");
 
 // How many pixels a resampling row may differ in, each by at most 1/255 per channel
@@ -1262,8 +1277,8 @@ function placementChecks(ctx) {
 // Every expected value below is a literal, not read from recipe.js: both sides of the page
 // harness load that file, so a function that is wrong there would agree with itself.
 
-// The crop-mode rows that run: 118 reducer rows, 31 geometry rows and 8 size-line rows.
-const MODE_ROW_COUNT = 157;
+// The crop-mode rows that run: 134 reducer rows, 31 geometry rows and 8 size-line rows.
+const MODE_ROW_COUNT = 173;
 
 // The form the crop-mode rows plan with: the harness's defaults, as published, no watermark.
 const FORM_NO_WM = { ...FORM, size: "", wmOn: false };
@@ -1393,6 +1408,24 @@ const MODE_ROWS = [
   ["X31R","R","p3:2 p3:2","aspect 3:2 follow","3:2",null,false,"aspect = \"3:2\"\norientation = \"match\"\n"],
   ["X28S","S","p4:5 sw","aspect 5:4","4:5",null,false,"aspect = \"5:4\"\n"],
   ["X29S","S","p5:4 sw","aspect 4:5","5:4",null,false,"aspect = \"4:5\"\n"],
+  // A Swap or a key press that changes the crop ends the drag, so the move after it is a stray
+  // one and changes nothing (X32-X34); one that changes nothing keeps the drag (X35).
+  ["X32W","W","p3:2 ds:move sw dm:-50,-50","aspect 2:3","3:2",null,true,"aspect = \"2:3\"\n"],
+  ["X32P","P","p3:2 ds:move sw dm:-50,-50","aspect 3:2","3:2",null,true,"aspect = \"3:2\"\n"],
+  ["X32S","S","p2:3 ds:move sw dm:-50,-50","aspect 3:2","2:3",null,true,"aspect = \"3:2\"\n"],
+  ["X32R","R","p3:2 ds:move sw dm:-50,-50","aspect 3:2","3:2",null,true,"aspect = \"3:2\"\n"],
+  ["X33W","W","p4:5 ds:move dm:-50,-50 km:10,10 dm:-60,-60","box 90,0,1339,1071",null,null,true,"x = 0.05625\ny = 0\nwidth = 0.836875\nheight = 1\n"],
+  ["X33P","P","p4:5 ds:move dm:-50,-50 km:10,10 dm:-60,-60","box 0,90,1071,1339",null,null,true,"x = 0\ny = 0.05625\nwidth = 1\nheight = 0.836875\n"],
+  ["X33S","S","p4:5 ds:move dm:-50,-50 km:10,10 dm:-60,-60","box 67,0,857,1071",null,null,true,"x = 0.06255835667600373\ny = 0\nwidth = 0.800186741363212\nheight = 1\n"],
+  ["X33R","R","p4:5 ds:move dm:-50,-50 km:10,10 dm:-60,-60","box 0,90,1071,1339",null,null,true,"x = 0\ny = 0.05625\nwidth = 1\nheight = 0.836875\n"],
+  ["X34W","W","p4:5 ds:move dm:-50,-50 kr:-10,-10 dm:-60,-60","box 80,0,1329,1061",null,null,true,"x = 0.05\ny = 0\nwidth = 0.830625\nheight = 0.9906629318394025\n"],
+  ["X34P","P","p4:5 ds:move dm:-50,-50 kr:-10,-10 dm:-60,-60","box 0,80,1061,1329",null,null,true,"x = 0\ny = 0.05\nwidth = 0.9906629318394025\nheight = 0.830625\n"],
+  ["X34S","S","p5:4 ds:move dm:-50,-50 kr:-10,-10 dm:-60,-60","box 0,57,1061,847",null,null,true,"x = 0\ny = 0.05322128851540616\nwidth = 0.9906629318394025\nheight = 0.7908496732026143\n"],
+  ["X34R","R","p4:5 ds:move dm:-50,-50 kr:-10,-10 dm:-60,-60","box 0,80,1061,1329",null,null,true,"x = 0\ny = 0.05\nwidth = 0.9906629318394025\nheight = 0.830625\n"],
+  ["X35W","W","p4:5 ds:move dm:-200,0 km:-10,0","box 0,0,1339,1071",null,"move@130,0,1339,1071",true,"x = 0\ny = 0\nwidth = 0.836875\nheight = 1\n"],
+  ["X35P","P","p4:5 ds:move dm:0,300 kr:10,10","box 0,261,1071,1339",null,"move@0,130,1071,1339",true,"x = 0\ny = 0.163125\nwidth = 1\nheight = 0.836875\n"],
+  ["X35S","S","p1:1 ds:move km:-10,-10","aspect 1:1","1:1","move@0,0,1071,1071",true,"aspect = \"1:1\"\n"],
+  ["X35R","R","p1:1 ds:move sw","aspect 1:1","1:1","move@0,264,1071,1071",true,"aspect = \"1:1\"\n"],
 ];
 
 function deepFreeze(value) {
@@ -1583,7 +1616,7 @@ function sizeLineChecks(ctx, photos) {
   return failures;
 }
 
-/// The crop mode's reducer, box geometry and size line: 157 rows. `failures.ran` is how many
+/// The crop mode's reducer, box geometry and size line: 173 rows. `failures.ran` is how many
 /// ran, which the summary line prints and which must be the count the rows add up to.
 function modeChecks(ctx) {
   const photos = modePhotos(ctx);
@@ -2044,7 +2077,7 @@ console.log(
     `${orientation.ran} orientation rows, ${alpha.ran} alpha rows, ${mode.ran} crop-mode rows, ` +
     `${fit.ran} fit rows; ` +
     `${rowsFailed} row failures, ${failures.length} other failure${failures.length === 1 ? "" : "s"}` +
-    `${failures.length ? ` (${tableNames})` : ""}, K=${K} (cap ${K_CAP})`,
+    `${failures.length ? ` (${tableNames})` : ""}, K=${K} (cap ${K_CAP})${OVERRIDDEN}`,
 );
 // Informational, not an assertion: raising K up to the cap turns nothing red, so this
 // line is how a K raised without new evidence shows in review.
