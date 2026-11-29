@@ -7,7 +7,7 @@
 task:
   id: SPEC-166
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: S                    # S | M | L  (L means split it)
@@ -73,19 +73,45 @@ cost:
       date: 2026-11-28
       model: claude-sonnet-5-5
       interface: claude-code
-      tokens_total: 10692451
+      tokens_total: 12155179
       tokens_breakdown:
-        input: 144
-        cache_creation: 175701
-        cache_read: 10473453
-        output: 43153
-      estimated_usd: 4.45
+        input: 158
+        cache_creation: 186584
+        cache_read: 11915997
+        output: 52440
+      estimated_usd: 5.06
       rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
-      note: "Measured near the last turn, after the last push, from the session JSONL found by content, deduped by message.id (max output_tokens); 67 messages, all claude-sonnet-5-5, no subagents. Excludes the final turns after the measurement."
+      note: "Re-measured at ship (was 10692451 tokens, $4.45, taken before the final turns): the whole session JSONL found by its first user message, deduped by message.id (max output_tokens); 74 messages, all claude-sonnet-5-5, no subagents."
+    - cycle: verify
+      date: 2026-11-28
+      model: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 6991310
+      tokens_breakdown:
+        input: 108
+        cache_creation: 157932
+        cache_read: 6791369
+        output: 41901
+      estimated_usd: 5.43
+      rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured at ship (verify reported $5.10): the whole session JSONL found by its first user message, deduped by message.id (max output_tokens); 52 messages, all claude-opus-5-5, no subagents."
+    - cycle: ship
+      date: 2026-11-28
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 1762999
+      tokens_breakdown:
+        input: 38
+        cache_creation: 88614
+        cache_read: 1660485
+        output: 13862
+      estimated_usd: 1.04
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured before the ship commit and push (19 messages, claude-sonnet-5-5, no subagents); updated after the push if it moved."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 36882579
+    estimated_usd: 25.7
+    session_count: 5
 ---
 
 # SPEC-166: Crop on the page: the stale Make, the double Make and the stale drag
@@ -1035,7 +1061,8 @@ checked as applied by byte count. The run was `DDPHOTOS_EDIT_DIR=<copy>`, with `
   - Red:
     - H14: `the result shows "400 × 268 · PNG · 88 KB · similarity 100.0 / 100 · 0.1 s"; the note is null`;
     - H20: `the result shows "1600 × 1071 · JPEG · …"`;
-    - H16: `renders {"load":1,"preview":2,"make":1}, expected {"load":1,"preview":2,"make":0}`.
+    - H16: `renders {"load":1,"preview":2,"make":1}, expected {"load":1,"preview":2,"make":0}`;
+    - H17 (found by build, confirmed by verify) (corrected at ship): `the result is null; the note is "note: The form changed while the copy was being made. Make it again."`. H17 changes the size before the click, and the preview that fires 200 ms later bumps `previewSeq` during the make, so a copy for the form on screen is dropped.
   - Green: H12 and H13 (their encode outlasts the debounce).
 - **M7c, the bump in `schedulePreview`, not the listener:**
   - Red: H20 only: `the result shows "1600 × 1071 · JPEG · 223 KB · quality 100 · similarity 89.8 / 100 · 4.7 s. …"; the note is null`.
@@ -1178,7 +1205,7 @@ branch -r`:
   - AC6: `/usr/bin/grep -n 'disabled =' edit.js` reads one line, in `syncMake`: `$("make").disabled = blocked || making;`.
   - Delayed-body run (trap 22): headers 8 ms, body 1511 ms; `21 rows, 0 failed` in 46 s.
   - H14's make: 107.8 ms on the Mac; on CI the row passed, so under 200 ms (not logged).
-  - Page check total: about 29 s on the Mac and 54 s on CI; H21 costs about 0.1 s of it on both.
+  - Page check total: about 29 s on the Mac and 54 s on CI; H21 costs about 0.1 s of it on the Mac, and 0.17 s on CI (corrected at ship).
   - Demo smoke: passed.
   - CI at 4e47274b: 17 pass, 8 skipping, 0 red. `ddphotos-parity`'s summary lines: the parity line above and `ddphotos-page: 21 rows, 0 failed`; neither says `OVERRIDDEN`.
   - Overlap after the last rebase: PR #237 only (no shared file); the branch was up to date with origin/main.
@@ -1208,7 +1235,7 @@ branch -r`:
 Process-focused: how did the build go? What friction did the spec create?
 
 1. **What was unclear in the spec that slowed you down?**
-   — Little. The prompt said the build prompt was on main, but it was on the branch; H21's exact empty-dir arguments were implied by M14's message, not stated.
+   — Little. ~~The prompt said the build prompt was on main, but it was on the branch~~ (corrected at ship: it was on `main` as 26aec819, the branch's merge base); H21's exact empty-dir arguments were implied by M14's message, not stated.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
    — The spec's M7b red set misses H17. No design call turned out wrong.
@@ -1224,10 +1251,43 @@ Process-focused: how did the build go? What friction did the spec create?
 from the process-focused build reflection above.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Five things, from the evidence. (a) The path override did what SPEC-165's (iv) asked. The design, build and
+   verify records each say every mutant ran through `DDPHOTOS_EDIT_DIR` on a scratch copy, the design's
+   `git status` stayed clean and the build's `git status --porcelain` stayed empty; I did not look at verify's
+   `git status`, only its report. No punch list was needed, so the override is the one change that the evidence
+   ties to the end of the working-copy edits; it is not proof that nothing else would have mattered. (b) Two cells
+   differed from what was driven. M7b's list of reds (three) missed H17, found by build and confirmed by verify:
+   a design miss, since the cell says "driven" and I can't tell from the record whether H17 existed when M7b was
+   driven. M14 matched only after the build made H21's empty-dir run pass no argument: the spec quoted the message
+   but not the arguments, so the build's first version (`--no-such-flag`) read a different message; that is a gap
+   in the spec's wording, and the build's change fixed it. Neither was a design call turned out wrong. For
+   SPEC-165's proposal (i) this is a third sighting, and this time the build's re-drive caught both, not only
+   verify; the mechanical form (paste each cell's reds from the run) is still the open item. (c) Both builds in a
+   row said their prompt was not on `main` when it was (`26aec819` was the merge base here). This build's
+   Build Completion does not say what command it ran to decide, so I cannot say what misled it; what would stop a
+   third is a line that shows the command, as proposed below. (d) Design's push was refused by the permission
+   check when one command chained a rebase, a push to `main` and `| tail`. The verify and later prompts now say to
+   push in its own plain call. One spec of
+   evidence is not enough to say a prompt line is enough; a refused push that stops the session is still the
+   safe outcome. (e) The split held. A at [S] cost about $24.7 through verify (frame $6.50, design $7.67, build
+   $5.06, verify $5.43), against SPEC-165's $46.60 over six cycles, with no punch list; the crop box (B) is the
+   next [M]. I measured frame and design again and they read $7.23 and $8.37 now, because their notes exclude only
+   the cost commit's turn but the sessions ran on; I left them as recorded, as the ship prompt said.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer>
+   — Proposed, not applied. (i) SPEC-165's (i), the mechanical form for a mutation cell's red set: covered only
+   by HANDOFF trap 13 in prose; M7b is a third sighting. (ii) "Every fails-closed AC has a row that drives the
+   closed path": not in AGENTS §15-16, HANDOFF or `guidance/` (I grepped for "fail closed" and "fails closed");
+   this spec's AC1, AC2, AC4 and AC10 are fails-closed and each has a row among H12-H21, per the build's 11 of 11
+   (I did not read each AC), so this is a second piece of evidence. (iii) "A 'never' about the UI names the
+   in-flight operations it was checked against": not covered; DEC-120 rule 5 names them, so the second piece of
+   evidence is a decision that now says it for this page only. (iv) SPEC-165's (iv), the path override: built here;
+   the general rule (a harness with files under test at a fixed path takes an override) is still unwritten. (v)
+   "Every prompt that pushes says: push in its own plain call, and on a refusal stop and report": not in AGENTS or
+   HANDOFF; it is in the verify and ship prompts only. (vi) "A build that says its prompt isn't on `main` shows
+   the command it ran to decide": not covered anywhere I looked. No DEC changes.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No new one. B (the crop box) is the next STAGE-060 entry, and step 4 added verify's two findings to it (the
+   `edit.blocked` return before the generation check, and H14's timing printed on a pass). The disk note is on the
+   existing `aspect-orientation-loose-ends` idea. Nothing in the evidence names a gap they don't cover.
