@@ -358,21 +358,21 @@ ideas:
 
   - id: edit-page-stale-make-result
     title: "`makeCopy` shows its result even when the form changed while it was encoding"
-    status: proposed
+    status: homed
     source: "2026-11-28 SPEC-165 verify (PR #275)"
     home: "PROJ-017 / STAGE-060 (SPEC-166)"
     likely_home: STAGE-060
     gate: null
-    notes: "If the form changes while a Make is encoding, `#result` still shows that earlier copy beside the new form. On an edit where no watermark size fits, the copy still carries the mark, so nothing unmarked is made. The same class is on `main` before SPEC-165, from reading the code; it was not driven there. Fix: `makeCopy` drops a reply whose plan is stale. It belongs with STAGE-060's crop DOM entry. Driven at SPEC-166's frame (2026-11-28): AVIF with the size changed 20 ms and 600 ms after Make, and JPEG at 20 ms, each showed `1600 × 1071` while the form said 400."
+    notes: "If the form changes while a Make is encoding, `#result` still shows that earlier copy beside the new form. On an edit where no watermark size fits, the copy still carries the mark, so nothing unmarked is made. The same class is on `main` before SPEC-165, from reading the code; it was not driven there. Fix: `makeCopy` drops a reply whose plan is stale. It belongs with STAGE-060's crop DOM entry. Driven at SPEC-166's frame (2026-11-28): AVIF with the size changed 20 ms and 600 ms after Make, and JPEG at 20 ms, each showed `1600 × 1071` while the form said 400. Fixed by SPEC-166 (PR #276)."
 
   - id: edit-page-double-make-during-avif
     title: "Make can be clicked twice during an AVIF make"
-    status: proposed
+    status: homed
     source: "2026-11-28 SPEC-165 verify (PR #275)"
     home: "PROJ-017 / STAGE-060 (SPEC-166)"
     likely_home: null
     gate: null
-    notes: "The worker's make awaits `avifToPng`, so a plan can run mid-make and re-enable Make while the copy is still encoding. A second click then starts a second copy, and both copies carry the mark. From reading the code, not driven. Driven at SPEC-166's frame (2026-11-28): an AVIF Make with the size changed 20 ms later showed Make enabled while \"Encoding…\"; not seen at 600 ms."
+    notes: "The worker's make awaits `avifToPng`, so a plan can run mid-make and re-enable Make while the copy is still encoding. A second click then starts a second copy, and both copies carry the mark. From reading the code, not driven. Driven at SPEC-166's frame (2026-11-28): an AVIF Make with the size changed 20 ms later showed Make enabled while \"Encoding…\"; not seen at 600 ms. Fixed by SPEC-166 (PR #276)."
 
   - id: watermark-refusal-u32-wrap
     title: "`watermarkRefusal`'s `u32` arguments wrap in JS instead of failing"

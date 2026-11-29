@@ -336,6 +336,11 @@ function toBox(s, box, from) {
   return { crop: { box }, preset: null, drag: s.drag };
 }
 
+// A key press or a Swap that changes the crop ends a drag in progress: the drag's start is
+// the box before the change, so the next move would put that box back. One that changes
+// nothing returns the same state, drag and all.
+const endDrag = (s, next) => (next === s ? s : { ...next, drag: null });
+
 /// The crop mode's state machine. `state` is `{ crop, preset, drag }`:
 ///   crop    what `planEdit` takes: null, a preset (`presetCrop`, or `swapCrop` once
 ///           swapped) or a box (`{ box }`);
@@ -354,8 +359,9 @@ function toBox(s, box, from) {
 ///   key-move { dx, dy }     the box moved, from the crop's box (the whole photo for none)
 ///   key-resize { dx, dy }   the box's bottom-right corner moved
 ///   reset                   no crop
-/// An action that changes nothing returns the same object, which is how the page tells
-/// that Swap does nothing here. The state is never changed in place.
+/// An action that changes the crop ends a drag in progress; `drag-move` is the one that
+/// keeps it. An action that changes nothing returns the same object, which is how the page
+/// tells that Swap does nothing here. The state is never changed in place.
 export function cropReducer(state, action, photo) {
   const s = state ?? { crop: null, preset: null, drag: null };
   switch (action.type) {
@@ -364,7 +370,7 @@ export function cropReducer(state, action, photo) {
     case "swap":
       // 1:1 swaps to itself, so there is nothing to change; a box has no aspect to swap.
       if (!s.crop || s.crop.box || s.crop.aspect[0] === s.crop.aspect[1]) return s;
-      return { ...s, crop: swapCrop(s.crop, photo) };
+      return { ...s, crop: swapCrop(s.crop, photo), drag: null };
     case "drag-start":
       return { ...s, drag: { handle: action.handle, start: cropBox(s.crop, photo) } };
     case "drag-move": {
@@ -383,11 +389,11 @@ export function cropReducer(state, action, photo) {
       return s.drag ? { ...s, drag: null } : s;
     case "key-move": {
       const from = cropBox(s.crop, photo);
-      return toBox(s, moveBox(from, action.dx, action.dy, photo), from);
+      return endDrag(s, toBox(s, moveBox(from, action.dx, action.dy, photo), from));
     }
     case "key-resize": {
       const from = cropBox(s.crop, photo);
-      return toBox(s, resizeBox(from, "se", action.dx, action.dy, photo), from);
+      return endDrag(s, toBox(s, resizeBox(from, "se", action.dx, action.dy, photo), from));
     }
     case "reset":
       if (s.crop === null && s.preset === null && s.drag === null) return s;

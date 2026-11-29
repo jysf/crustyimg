@@ -207,9 +207,21 @@ async function readEdit() {
 /// Show what the plan says about the watermark: the note when it was made smaller, or the
 /// reason Make is blocked when no size fits.
 function showFit(edit) {
-  $("make-blocked").hidden = edit.blocked === null;
-  $("make").disabled = edit.blocked !== null;
-  $("wm-capped").hidden = edit.blocked !== null || !edit.watermark?.capped;
+  blocked = edit.blocked !== null;
+  $("make-blocked").hidden = !blocked;
+  syncMake();
+  $("wm-capped").hidden = blocked || !edit.watermark?.capped;
+}
+
+// Whether the last plan shown found no watermark size that fits.
+let blocked = false;
+// Whether a copy is being made: from the click until its reply has been handled.
+let making = false;
+
+/// Make is enabled only when the plan is not blocked and no copy is being made. This is the
+/// one place that sets the button's `disabled`.
+function syncMake() {
+  $("make").disabled = blocked || making;
 }
 
 // ── the editor ───────────────────────────────────────────────────────────────
@@ -218,6 +230,8 @@ let previewUrl = null;
 let downloadUrl = null;
 let previewTimer = null;
 let previewSeq = 0;
+// Counts the form's changes, so a copy can tell whether the form is still the one it was made from.
+let formGeneration = 0;
 
 function schedulePreview() {
   clearTimeout(previewTimer);
@@ -268,58 +282,77 @@ function kb(n) {
   return n >= 1048576 ? `${(n / 1048576).toFixed(2)} MB` : `${Math.round(n / 1024)} KB`;
 }
 
+const STALE_COPY = "The form changed while the copy was being made. Make it again.";
+
 async function makeCopy(event) {
   event.preventDefault();
-  let edit;
-  try {
-    edit = await readEdit();
-  } catch (e) {
-    showError(`Could not make the copy: ${e.message}`);
-    return;
-  }
-  // The button is disabled while the plan is blocked, but it can lag the form by the preview's
-  // debounce. Plan again, and make nothing from a blocked plan.
-  showFit(edit);
-  if (edit.blocked) return;
+  // A second submit while a copy is being made does nothing, even if the button lags.
+  if (making) return;
+  making = true;
+  syncMake();
+  // The form this copy is made from: a change after this point makes the copy stale.
+  const generation = formGeneration;
   const button = $("make");
-  button.disabled = true;
-  button.textContent = edit.format === "avif" || edit.format === "" ? "Encoding (this can take a few seconds)…" : "Encoding…";
-  $("result").hidden = true;
-  $("error").hidden = true;
   try {
-    const r = await ask("make", { recipe: pixelRecipe(edit), format: edit.format });
-    const stem = photo.entry.fileName.replace(/\.[^.]+$/, "");
-    const name = `${stem}-${Math.max(r.width, r.height)}.${EXT[r.format] ?? r.format}`;
-    if (downloadUrl) URL.revokeObjectURL(downloadUrl);
-    downloadUrl = URL.createObjectURL(new Blob([r.bytes], { type: `image/${r.format}` }));
-    const link = $("download");
-    link.href = downloadUrl;
-    link.download = name;
-    link.textContent = `Download ${name}`;
-
-    const parts = [`${r.width} × ${r.height}`, r.format.toUpperCase(), kb(r.bytes.byteLength)];
-    if (r.encoderQuality !== undefined) parts.push(`quality ${r.encoderQuality}`);
-    if (r.score !== undefined) parts.push(`similarity ${r.score.toFixed(1)} / 100`);
-    parts.push(`${(r.ms / 1000).toFixed(1)} s`);
-    let summary = parts.join(" · ");
-    // The JPEG search aims for SIMILARITY_TARGET and stops at quality 100. Say so
-    // when even that could not reach it, rather than imply the target was met.
-    if (r.format === "jpeg" && r.score !== undefined && r.score < SIMILARITY_TARGET) {
-      summary += `. JPEG could not reach the ${SIMILARITY_TARGET} target on this photo, even at its highest quality.`;
+    let edit;
+    try {
+      edit = await readEdit();
+    } catch (e) {
+      showError(`Could not make the copy: ${e.message}`);
+      return;
     }
-    $("result-summary").textContent = summary;
+    // The button is disabled while the plan is blocked, but it can lag the form by the preview's
+    // debounce. Plan again, and make nothing from a blocked plan.
+    showFit(edit);
+    if (edit.blocked) return;
+    if (generation !== formGeneration) {
+      // The form changed while the plan was in flight: the plan is for a form no longer on screen.
+      showError(STALE_COPY, "note", "make");
+      return;
+    }
+    button.textContent = edit.format === "avif" || edit.format === "" ? "Encoding (this can take a few seconds)…" : "Encoding…";
+    $("result").hidden = true;
+    $("error").hidden = true;
+    try {
+      const r = await ask("make", { recipe: pixelRecipe(edit), format: edit.format });
+      if (generation !== formGeneration) {
+        // The form changed while the copy was encoding: it is not the copy of the form on screen.
+        showError(STALE_COPY, "note", "make");
+        return;
+      }
+      const stem = photo.entry.fileName.replace(/\.[^.]+$/, "");
+      const name = `${stem}-${Math.max(r.width, r.height)}.${EXT[r.format] ?? r.format}`;
+      if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+      downloadUrl = URL.createObjectURL(new Blob([r.bytes], { type: `image/${r.format}` }));
+      const link = $("download");
+      link.href = downloadUrl;
+      link.download = name;
+      link.textContent = `Download ${name}`;
 
-    const recipe = cliRecipe({ ...edit, format: edit.format || r.format });
-    $("recipe").textContent = recipe;
-    const src = photo.entry.sourcePath || photo.entry.fileName;
-    // Without -o, `apply` writes the image to stdout.
-    $("cli").textContent = `crustyimg apply --recipe edit.toml ${shellQuote(src)} -o ${shellQuote(name)}`;
-    $("result").hidden = false;
-  } catch (e) {
-    showError(`Could not make the copy: ${e.message}`);
+      const parts = [`${r.width} × ${r.height}`, r.format.toUpperCase(), kb(r.bytes.byteLength)];
+      if (r.encoderQuality !== undefined) parts.push(`quality ${r.encoderQuality}`);
+      if (r.score !== undefined) parts.push(`similarity ${r.score.toFixed(1)} / 100`);
+      parts.push(`${(r.ms / 1000).toFixed(1)} s`);
+      let summary = parts.join(" · ");
+      // The JPEG search aims for SIMILARITY_TARGET and stops at quality 100. Say so
+      // when even that could not reach it, rather than imply the target was met.
+      if (r.format === "jpeg" && r.score !== undefined && r.score < SIMILARITY_TARGET) {
+        summary += `. JPEG could not reach the ${SIMILARITY_TARGET} target on this photo, even at its highest quality.`;
+      }
+      $("result-summary").textContent = summary;
+
+      const recipe = cliRecipe({ ...edit, format: edit.format || r.format });
+      $("recipe").textContent = recipe;
+      const src = photo.entry.sourcePath || photo.entry.fileName;
+      // Without -o, `apply` writes the image to stdout.
+      $("cli").textContent = `crustyimg apply --recipe edit.toml ${shellQuote(src)} -o ${shellQuote(name)}`;
+      $("result").hidden = false;
+    } catch (e) {
+      showError(`Could not make the copy: ${e.message}`);
+    }
   } finally {
-    // The form may have changed to a blocked plan while the copy was encoding.
-    button.disabled = !$("make-blocked").hidden;
+    making = false;
+    syncMake();
     button.textContent = "Make the copy";
   }
 }
@@ -368,6 +401,8 @@ async function showEditor(album, index, config) {
 
   const form = $("controls");
   form.addEventListener("input", (e) => {
+    // Every form control fires this, so a copy being made can tell its form has changed.
+    formGeneration++;
     if (e.target.id === "wm-opacity") {
       $("wm-opacity-out").textContent = `${Math.round(e.target.value * 100)}%`;
     }
@@ -377,7 +412,7 @@ async function showEditor(album, index, config) {
   });
   form.addEventListener("submit", makeCopy);
   $("wm-fields").classList.add("off");
-  $("make").disabled = false;
+  syncMake();
   runPreview();
 }
 
