@@ -192,6 +192,21 @@ when SPEC-154 is framed. A frame may re-size, split or merge them.
   end to end (FT-4 and the goldens do catch it). (O-4) `common::jpeg_with_gps` is unused and its doc still calls it
   a GPS leak; it is in `tests/common/mod.rs`, so leave it until SPEC-147 merges. (O-5) the lint fixture README does
   not state the CMYK fixture's size (296 B).
+- [ ] (not yet written) — [S] **Image-writing verbs dump binary into a terminal.** Maintainer ruling
+  (2026-10-29, the `jysf/crustyimg-example` follow-up session): fix the lint `fix:` bug "both ways",
+  i.e. print `-o <f> -y` **and** refuse image bytes to a terminal. SPEC-148 shipped only the first,
+  and its frame said the refusal should be its own item. This is that item. On `main` (2026-11-28),
+  with no `-o`/`--out-dir`, every image-writing verb falls back to stdout (`src/cli/ops.rs:464`,
+  `:884`, the optimize lane and `build_sink`), and the only terminal check is `view`'s display sink
+  (`src/sink/mod.rs:566`). So `crustyimg resize --max 10 photo.jpg` on a terminal prints raw JPEG
+  bytes (seen on 0.8.0 under `script -q /dev/null`). Proposed shape: one guard in `dispatch` before
+  any input is read; exit 2 with a hint naming `-o FILE`, `-o <input> -y`, `--out-dir` and piping.
+  Pipes, redirects and an explicit `-o -` keep working. Not guarded: `meta copy` (no `-o` writes
+  DST in place), `responsive` (stdout is the snippet), `view`/`info`/`diff`/`lint`/`build`/
+  `completions`. Same shape as the `optimize --json` × stdout refusal (`image_sink_is_stdout`).
+  Test under a real pty (`script`, `#[cfg(unix)]`, no runtime skip), plus a pure routing unit test
+  for Windows. A pipe control shows the bytes still flow. Decide at frame whether it is `Changed`
+  or `Breaking`.
 - [ ] (release, not a spec) — **Cut 0.8.3** through the tag-driven pipeline; drive and verify
   every channel. Writes `projects/PROJ-011-surface-reach-and-predictability/specs/prompts/RELEASE-0.8.3.md`.
 - [ ] (not yet written) — [S] **`optimize` to stdout picks a larger JPEG than `optimize -o x.jpg`.**
@@ -253,7 +268,7 @@ when SPEC-154 is framed. A frame may re-size, split or merge them.
   break downstream exhaustive matches (the CHANGELOG says so); whether to add `#[non_exhaustive]` before 1.0 is a
   maintainer call.
 
-**Count:** 8 shipped + 3 folded into SPEC-150 / 0 active / **14 pending** — 2026-11-25 (re-derived by grep counts of the backlog checkboxes above `### Items carried`: 25 in total, 11 ticked, 14 open; the three SPEC-150 fold-ins ticked, and item (2) of the SPEC-149 leftovers split out to its own line).
+**Count:** 8 shipped + 3 folded into SPEC-150 / 0 active / **15 pending** — 2026-11-28 (re-derived by grep counts of the backlog checkboxes above `### Items carried`: 26 in total, 11 ticked, 15 open; the terminal-refusal item added 2026-11-28; the three SPEC-150 fold-ins ticked, and item (2) of the SPEC-149 leftovers split out to its own line).
 
 ### Items carried from STAGE-054 (full text, unchanged)
 
