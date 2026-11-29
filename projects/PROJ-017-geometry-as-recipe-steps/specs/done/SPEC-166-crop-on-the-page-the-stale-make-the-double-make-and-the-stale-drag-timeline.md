@@ -27,4 +27,4 @@ Cycle prompts live in `prompts/SPEC-166-<cycle>.md`.
   mismatches); H21 with the checks swapped goes red, so `4e47274b` doesn't weaken it. Ship fixes the M7b cell (+H17) and H21's
   CI cost (0.17 s). PR marked ready by the orchestrator 2026-11-28. Verify $5.10.
 - [x] **merge** (2026-11-28, maintainer) — PR #276 as 0ab9dedb, head 1c483e84.
-- [x] **ship** (2026-11-28, `prompts/SPEC-166-ship.md`, Sonnet; `just wt docs/spec-166-ship -- --model sonnet`) — archived: PR #276 merged as 0ab9dedb, total cost $25.70 (frame 6.50, design 7.67, build 5.06, verify 5.43, ship 1.04).
+- [x] **ship** (2026-11-28, `prompts/SPEC-166-ship.md`, Sonnet; `just wt docs/spec-166-ship -- --model sonnet`) — archived: PR #276 merged as 0ab9dedb, total cost $25.95 (frame 6.50, design 7.67, build 5.06, verify 5.43, ship 1.29).
