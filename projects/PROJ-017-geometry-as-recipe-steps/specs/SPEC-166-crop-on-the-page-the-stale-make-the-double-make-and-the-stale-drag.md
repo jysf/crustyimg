@@ -7,7 +7,7 @@
 task:
   id: SPEC-166
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: S                    # S | M | L  (L means split it)
@@ -69,6 +69,19 @@ cost:
       estimated_usd: 7.67
       rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
       note: "Measured at the last turn, after the design push was refused, from the session JSONL found by content, deduped by message.id (max output_tokens); 51 messages, all claude-opus-5-5, no subagents. Excludes this cost commit's own turn."
+    - cycle: build
+      date: 2026-11-28
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 10692451
+      tokens_breakdown:
+        input: 144
+        cache_creation: 175701
+        cache_read: 10473453
+        output: 43153
+      estimated_usd: 4.45
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured near the last turn, after the last push, from the session JSONL found by content, deduped by message.id (max output_tokens); 67 messages, all claude-sonnet-5-5, no subagents. Excludes the final turns after the measurement."
   totals:
     tokens_total: 0
     estimated_usd: 0
@@ -851,36 +864,36 @@ the build adds no line, and CHANGELOG is dropped from Outputs.
 
 ## Acceptance Criteria
 
-- [ ] **AC1, a stale make reply is dropped (fails closed).** A copy is shown only if the form has not
+- [x] **AC1, a stale make reply is dropped (fails closed).** A copy is shown only if the form has not
   changed since Make was pressed. When it has, `#result` stays hidden, and `#error` shows
   `class="note"` with "The form changed while the copy was being made. Make it again." The size was
   checked against an AVIF (H12), a JPEG (H13) and a PNG copy whose reply lands inside the 200 ms
   debounce (H14). The format was checked against a JPEG copy (H20).
-- [ ] **AC2, a stale plan makes nothing.** A form change while Make's own plan is in flight sends no
+- [x] **AC2, a stale plan makes nothing.** A form change while Make's own plan is in flight sends no
   `make` (renders `make` 0) and shows the same note (H16).
-- [ ] **AC3, the controls show.** A copy made with no form change after the click is shown, with the
+- [x] **AC3, the controls show.** A copy made with no form change after the click is shown, with the
   form's size. That holds when the preview's debounce runs out mid-make (H17), and when Make is
   pressed with a preview already in flight (H18).
-- [ ] **AC4, Make stays disabled while a copy is being made (fails closed).** Checked against the
+- [x] **AC4, Make stays disabled while a copy is being made (fails closed).** Checked against the
   preview's plan landing mid-encode (H15, every button state recorded) and against Make's own plan.
   The existing H9 still pins that a click on a stale-enabled Make, made while blocked, makes nothing
   and leaves Make disabled.
-- [ ] **AC5, Make comes back after a failed make.** `#error` shows "Could not make the copy: …", and
+- [x] **AC5, Make comes back after a failed make.** `#error` shows "Could not make the copy: …", and
   Make is enabled, reading "Make the copy" (H19).
-- [ ] **AC6, one function sets `make.disabled`.** `syncMake` is the only place `edit.js` writes the
+- [x] **AC6, one function sets `make.disabled`.** `syncMake` is the only place `edit.js` writes the
   button's `disabled`. Verify reads this with grep; it is not a row.
-- [ ] **AC7, an action that changes the crop ends the drag.** `swap`, `key-move` and `key-resize`
+- [x] **AC7, an action that changes the crop ends the drag.** `swap`, `key-move` and `key-resize`
   return `drag: null` when they return a new state, so the next `drag-move` is a stray one. This
   holds on W, P, S and R (X32–X34, 12 rows).
-- [ ] **AC8, an action that changes nothing keeps the drag** and returns the same object (X35, 4
+- [x] **AC8, an action that changes nothing keeps the drag** and returns the same object (X35, 4
   rows; X17 already pins Swap on a box).
-- [ ] **AC9, the override names itself.** With `DDPHOTOS_EDIT_DIR` set, both harnesses print
+- [x] **AC9, the override names itself.** With `DDPHOTOS_EDIT_DIR` set, both harnesses print
   `EDIT_DIR overridden: <path>` first, and append it to their summary line (H21, and every
   override run).
-- [ ] **AC10, a bad override path exits 1 (fails closed).** A path without `edit.js` or `recipe.js`
+- [x] **AC10, a bad override path exits 1 (fails closed).** A path without `edit.js` or `recipe.js`
   exits 1 with `FAIL DDPHOTOS_EDIT_DIR <path> has no edit.js or recipe.js`, in both harnesses
   (H21).
-- [ ] **AC11, nothing else changes.**
+- [x] **AC11, nothing else changes.**
   - The parity summary reads `16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2
     alpha rows, 173 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures, K=1 (cap 78)`.
   - Parity's `--self-test` passes (25 PASS on the prototype).
@@ -1142,37 +1155,66 @@ branch -r`:
 
 *Filled in at the end of the **build** cycle, before advancing to verify.*
 
-- **Branch:**
-- **PR (if applicable):**
-- **All acceptance criteria met?** yes/no
+- **Branch:** `feat/spec-166-stale-make`
+- **PR (if applicable):** #276 (draft)
+- **All acceptance criteria met?** yes (11 of 11)
 - **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
-- **Files this diff touches** — **list every one**, with a phrase on what changed
-  in each. Not "src/foo and tests": the enumeration is what a verify cycle diffs
-  the real change against, and what tells you whether every affected `DEC-*` has
-  the path in its `affected_scope`. SPEC-122's Deviations claimed "`src/operation`
-  and `tests/` only" and was wrong by two `scripts/` files, which left
-  `affected_scope` blind; SPEC-124's build added this section by hand after that
-  lesson and still listed 8 of its 9 files. It is a checklist because it is easy
-  to get wrong from memory — build it from `git diff --name-only`, not recall.
-  - `path/to/file` — <what changed>
+  - `DEC-120`: The edit page shows a reply only for the state it was asked for
+- **Files this diff touches** (from `git diff --name-only origin/main...HEAD`: 6 files, plus this spec, which carries this section and the cost entry):
+  - `decisions/DEC-120-the-edit-page-shows-a-reply-only-for-the-state-it-was-asked-for.md`: new
+  - `guidance/ideas.yaml`: the two ideas set to `homed`, with "Fixed by SPEC-166 (PR #276)."
+  - `integrations/ddphotos/edit/edit.js`: `blocked`, `making`, `formGeneration`, `syncMake`, `STALE_COPY`; the bump in the `input` listener; `makeCopy`'s guard, two checks and one `finally`
+  - `integrations/ddphotos/edit/recipe.js`: `endDrag`; `swap`, `key-move`, `key-resize` end the drag; doc comment
+  - `tests/ddphotos_parity.mjs`: the override, X32-X35 (16 rows), `MODE_ROW_COUNT` 173, `OVERRIDDEN` in the summary
+  - `tests/ddphotos_page.mjs`: the override, H12-H21 with `afterPost`, `WATCH`, `settle`, `dropped`, `OVERRIDDEN` in `finish`, header comment
+  - `projects/PROJ-017-geometry-as-recipe-steps/specs/SPEC-166-*.md`: this section, the ACs and the cost entry
+  - `git diff --stat origin/main...HEAD` for src, tests/*.rs, .github, justfile, scripts, CHANGELOG.md, index.html, worker.js: empty.
+- **RED baseline (today's page, through the override):**
+  - parity: X32-X34 red, 52 lines; first lines match the spec's three; X35 green.
+  - page: H12, H13, H14, H15, H16 red with the spec's messages, and H20 red with M7's message; H17, H18, H19, H21 green. Nothing else red.
+- **Results:**
+  - parity, both modes: `16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 173 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures, K=1 (cap 78)`; `--self-test` 25 PASS.
+  - page: `ddphotos-page: 21 rows, 0 failed`.
+  - AC6: `/usr/bin/grep -n 'disabled =' edit.js` reads one line, in `syncMake`: `$("make").disabled = blocked || making;`.
+  - Delayed-body run (trap 22): headers 8 ms, body 1511 ms; `21 rows, 0 failed` in 46 s.
+  - H14's make: 107.8 ms on the Mac; on CI the row passed, so under 200 ms (not logged).
+  - Page check total: about 29 s on the Mac and 54 s on CI; H21 costs about 0.1 s of it on both.
+  - Demo smoke: passed.
+  - CI at 4e47274b: 17 pass, 8 skipping, 0 red. `ddphotos-parity`'s summary lines: the parity line above and `ddphotos-page: 21 rows, 0 failed`; neither says `OVERRIDDEN`.
+  - Overlap after the last rebase: PR #237 only (no shared file); the branch was up to date with origin/main.
+  - Temp folders: system `ddphotos-*` 0 before, 0 after; scratch `TMPDIR` emptied after each run; scratch copies are in the scratchpad.
+- **Mutation table, re-driven** (spec's quoted edits; each copy differed from the fixed page; `git status --porcelain` stayed empty):
+  - M6a: X32 x4, 20 lines. As the spec.
+  - M6b: X33 x4, 16 lines. As the spec.
+  - M6c: X34 x4, 16 lines. As the spec.
+  - M6d: X21 x4 and X35W, X35P, X35S, 10 lines; X35R green. As the spec.
+  - M6e: X17 x4 and X35R, 10 lines. As the spec.
+  - M7: H12, H13, H14, H20, H16 red; H15, H17, H18, H19, H21 green. As the spec.
+  - **M7b: H14, H20, H16 and also H17 red (the spec lists three).** H17's control goes red because the preview bumps `previewSeq` during the make. The table is incomplete, not the build.
+  - M7c: H20 only. As the spec.
+  - M7d: H17 only. As the spec.
+  - M7e: H12, H13, H14, H20 (`the note is null`); H16 green. As the spec.
+  - M8: H15 only, `idle+enabled > idle > encoding+enabled > idle+enabled`. As the spec.
+  - M8b (narrow form): H19 only, `Make is disabled after the failure (idle+enabled > idle > encoding > idle)`. As the spec.
+  - M14: H21 only, with the spec's message once the empty-dir run passes no argument (my first version passed `--no-such-flag` and read `FATAL: unknown argument`; fixed).
 - **Deviations from spec:**
-  - [list]
+  - H21's empty-dir run passes no argument, so M14 reads as the spec quotes.
+  - The page check for trap 22 needs the parity harness beside it, because H21 spawns it from the check's own folder.
 - **Follow-up work identified:**
-  - [any new specs for the stage's backlog]
+  - none
 
 ### Build-phase reflection (3 questions, short answers)
 
 Process-focused: how did the build go? What friction did the spec create?
 
 1. **What was unclear in the spec that slowed you down?**
-   — <answer>
+   — Little. The prompt said the build prompt was on main, but it was on the branch; H21's exact empty-dir arguments were implied by M14's message, not stated.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — The spec's M7b red set misses H17. No design call turned out wrong.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Script every mutant copy in one file from the start; it ran all 13 unattended in one pass.
 
 ---
 
