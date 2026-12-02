@@ -211,6 +211,7 @@ In build order.
   belongs with this entry's latest-plan check (DEC-120 rule 4). Optional, from the same verify: H14 prints its
   measured make time only on a failure. Printing it on a pass too would show how close a slow CI runner is to the
   200 ms bound.
+  **Reserved: SPEC-167** (2026-12-02, frame prompt `specs/prompts/SPEC-167-frame.md`).
 - [ ] (not yet written) — [S] **Straighten on the page.** An angle control emitting a
   `rotate` step in `crop-to-fit` mode, ordered before `crop` so a straighten-then-crop is the
   natural flow. Parity rows within STAGE-059's stated bound. Waits for STAGE-059.
