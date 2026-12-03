@@ -82,6 +82,19 @@ cost:
       estimated_usd: 6.32
       rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
       note: "Measured just before the last commit, from the session JSONL found by content, deduped by message.id (max output_tokens); 114 messages, all claude-sonnet-5-5, no subagents. Measured at the last turn, after the CI fix; includes the scrollbar fix and the CI reads."
+    - cycle: punchlist
+      date: 2026-12-03
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 1437463
+      tokens_breakdown:
+        input: 38
+        cache_creation: 63523
+        cache_read: 1364663
+        output: 9239
+      estimated_usd: 0.79
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured at the last turn before the cost commit, from the session JSONL found by content, deduped by message.id (max output_tokens); 19 messages, no subagents. Excludes this cost commit's own turn."
   totals:
     tokens_total: 0
     estimated_usd: 0
