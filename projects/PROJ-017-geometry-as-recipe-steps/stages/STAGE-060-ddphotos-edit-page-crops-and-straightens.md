@@ -198,7 +198,7 @@ In build order.
   encodes). See SPEC-166's "Maintainer rulings".
   **Shipped 2026-11-28 as the split half** (PR #276, verify APPROVED at `268f730b`, DEC-120): the scope text above is the
   pre-split entry; the box, presets and keys moved to the crop-box entry below.
-- [ ] **SPEC-167** (framed 2026-12-02) — [M] **Crop on the page: the crop box.** The second half of the entry above, split at
+- [ ] **SPEC-167** (designed 2026-12-02) — [M] **Crop on the page: the crop box.** The second half of the entry above, split at
   SPEC-166's frame. The Crop button and the box over the oriented base (`meta.bytes`), presets, Swap, Reset and
   Done, Pointer Events with `touch-action: none` and `setPointerCapture`, keys, ARIA, the live size line and the
   live note from a `plan` per move (0.4 ms median at SPEC-166's frame), Crop disabled while a copy encodes, handle

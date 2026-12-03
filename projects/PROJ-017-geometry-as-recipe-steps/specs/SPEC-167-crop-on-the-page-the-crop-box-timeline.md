@@ -14,7 +14,10 @@ Cycle prompts live in `prompts/SPEC-167-<cycle>.md`.
   M13 is vacuous. Frame $9.36.
   **Ruled 2026-12-02:** all five recommendations accepted (one spec at [M]; rule 4 as the `makeCopy` check, amending
   DEC-120; no Escape binding; 1/10 copy-pixel steps; H23 taken).
-- [ ] **design** (2026-12-02, `prompts/SPEC-167-design.md`, Opus; `just wt docs/spec-167-design -- --model opus`)
-- [ ] **build**
+- [x] **design** (2026-12-02, `prompts/SPEC-167-design.md`, Opus): prototyped and drove all 37 new page rows (58
+  total, green, also behind a 1,500 ms body delay) and 30 mutants (25 red, 5 green and recorded: M5a, M13, M18, M18b
+  equivalent; M31 a redundant rule). Corrections: `#make-blocked` re-written on every plan (A2), a preview in flight at
+  Crop (C7), C6 can't see the guard (C3 does), H23 driven on today's order. DEC-120 rule 4 wording written.
+- [ ] **build** (`prompts/SPEC-167-build.md`)
 - [ ] **verify**
 - [ ] **ship**
