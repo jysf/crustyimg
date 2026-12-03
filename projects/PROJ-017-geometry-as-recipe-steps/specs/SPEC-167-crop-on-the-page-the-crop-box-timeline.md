@@ -29,6 +29,14 @@ Cycle prompts live in `prompts/SPEC-167-<cycle>.md`.
   1 failed, H14 only (241 ms, also red on #278's `main` code). Final head `19314987`: every leg green, H14 181 ms.
   Build $6.32 (measured at the last turn, last record per id; ship re-prices it at max `output_tokens`).
   **Merged 2026-12-03 15:49 UTC as `9d43738a` (squash), before verify.** The PR was marked ready 18 s earlier.
-- [~] **verify** (2026-12-03, `prompts/SPEC-167-verify.md`, Opus; `just wt verify/spec-167 -- --model opus`):
-  after the merge, on `main`. A punch list lands as a follow-up PR on `main`.
+- [x] **verify** (2026-12-03, `prompts/SPEC-167-verify.md`, Opus; `just wt verify/spec-167 -- --model opus`):
+  after the merge, on `main` at `dfdb8a7d`. **PUNCH LIST, 4 items, all wording** (no re-verify): an orphan comment
+  at `edit.css:388` for a rule the prototype dropped; M31 was an identical copy, not a mutant (the real removal,
+  `edit.css:45`'s `[hidden]`, turns 13 rows red incl. A1); the spec's `openPhoto`/D7 code and the "823.984375 px"
+  sentence predate the scrollbar fix; Build Completion stale. The page holds: a real 15 px scrollbar (ratio
+  0.5056) drags and hits E1's corner by hand arithmetic; the red baseline re-driven on `61e20b3e`; 13 mutants
+  re-driven on the merged harness, no red set moved; 5,300 key presses kept the box in the photo and ≥ 64; squash
+  tree equals `19314987`'s; CI on `9d43738a` green, H14 143 ms. H14 is flaky by design on CI (`took` is the worker's
+  PNG encode plus round trip; 143–241 ms) → its own PR. Three page findings → `guidance/ideas.yaml`. Verify $9.69.
+- [ ] **punch list**
 - [ ] **ship**
