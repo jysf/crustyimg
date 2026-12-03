@@ -17,7 +17,7 @@ Cycle prompts live in `prompts/SPEC-167-<cycle>.md`.
 - [x] **design** (2026-12-02, `prompts/SPEC-167-design.md`, Opus): prototyped and drove all 37 new page rows (58
   total, green, also behind a 1,500 ms body delay) and 30 mutants (25 red, 5 green and recorded: M5a, M13, M18, M18b
   equivalent; M31 a redundant rule). Corrections: `#make-blocked` re-written on every plan (A2), a preview in flight at
-  Crop (C7), C6 can't see the guard (C3 does), H23 driven on today's order. DEC-120 rule 4 wording written.
-- [ ] **build** (`prompts/SPEC-167-build.md`)
+  Crop (C7), C6 can't see the guard (C3 does), H23 driven on today's order. DEC-120 rule 4 wording written. Design $17.81.
+- [ ] **build** (2026-12-02, `prompts/SPEC-167-build.md`, Sonnet; `just wt feat/spec-167-crop-box -- --model sonnet`)
 - [ ] **verify**
 - [ ] **ship**
