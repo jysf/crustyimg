@@ -376,3 +376,83 @@ pre {
   text-align: center;
   padding: 1rem 16px 2rem;
 }
+
+/* ── the crop mode ── */
+
+/* Square corners while cropping: a rounded, clipping corner also clips where a press lands,
+   so the corner handle could not be reached on the photo's own corner. */
+.frame.cropping {
+  border-radius: 0;
+}
+
+/* `.frame img` sets a display, which would otherwise show a hidden preview. */
+
+.crop-view {
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The edge is drawn inside the box, not as a border, so a press anywhere on the box reaches a
+   handle or the box itself. The wide outer shadow dims the photo outside the crop. */
+.crop-box {
+  position: absolute;
+  box-sizing: border-box;
+  cursor: move;
+  touch-action: none;
+  box-shadow:
+    inset 0 0 0 2px #fff,
+    0 0 0 9999px rgb(0 0 0 / 0.5);
+  /* Corners and side handles shrink with a thin box, so the middle can still be grabbed. */
+  --corner: min(24px, 33%);
+  --side: min(12px, 17%);
+}
+
+.crop-box:focus-visible,
+.crop-box .handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -4px;
+}
+
+.crop-box .handle {
+  position: absolute;
+  touch-action: none;
+}
+
+.handle[data-handle="nw"] { left: 0; top: 0; width: var(--corner); height: var(--corner); cursor: nwse-resize; }
+.handle[data-handle="ne"] { right: 0; top: 0; width: var(--corner); height: var(--corner); cursor: nesw-resize; }
+.handle[data-handle="sw"] { left: 0; bottom: 0; width: var(--corner); height: var(--corner); cursor: nesw-resize; }
+.handle[data-handle="se"] { right: 0; bottom: 0; width: var(--corner); height: var(--corner); cursor: nwse-resize; }
+.handle[data-handle="n"] { top: 0; left: var(--corner); right: var(--corner); height: var(--side); cursor: ns-resize; }
+.handle[data-handle="s"] { bottom: 0; left: var(--corner); right: var(--corner); height: var(--side); cursor: ns-resize; }
+.handle[data-handle="w"] { left: 0; top: var(--corner); bottom: var(--corner); width: var(--side); cursor: ew-resize; }
+.handle[data-handle="e"] { right: 0; top: var(--corner); bottom: var(--corner); width: var(--side); cursor: ew-resize; }
+
+.crop-tools {
+  margin-top: 0.5rem;
+}
+
+.crop-tools button {
+  padding: 0.35rem 0.7rem;
+  margin: 0 0.3rem 0.3rem 0;
+}
+
+.crop-tools button[aria-pressed="false"] {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+/* Read by screen readers, not shown. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

@@ -39,11 +39,56 @@
       <!-- The editor, shown for ?album=<slug>&photo=<n>. -->
       <section id="editor" class="editor" hidden>
         <figure class="preview">
-          <div class="frame">
+          <div id="frame" class="frame">
             <img id="preview" alt="" />
+            <div id="crop-view" class="crop-view" hidden>
+              <img id="crop-base" alt="" draggable="false" />
+              <div
+                id="crop-box"
+                class="crop-box"
+                role="group"
+                aria-roledescription="crop box"
+                aria-label="Crop box"
+                aria-describedby="crop-help"
+                tabindex="0"
+              >
+                <span class="handle" data-handle="nw"></span>
+                <span class="handle" data-handle="n"></span>
+                <span class="handle" data-handle="ne"></span>
+                <span class="handle" data-handle="e"></span>
+                <span class="handle" data-handle="sw"></span>
+                <span class="handle" data-handle="s"></span>
+                <span class="handle" data-handle="w"></span>
+                <span
+                  class="handle"
+                  data-handle="se"
+                  tabindex="0"
+                  aria-label="Bottom-right corner"
+                  aria-describedby="crop-help"
+                ></span>
+              </div>
+            </div>
             <span id="busy" class="busy" hidden>Updating&hellip;</span>
           </div>
           <figcaption id="caption"></figcaption>
+          <div class="crop-tools">
+            <button id="crop" type="button" aria-pressed="false" disabled>Crop</button>
+            <span id="crop-controls" class="crop-controls" hidden>
+              <button type="button" class="preset" data-a="1" data-b="1" aria-pressed="false">1:1</button>
+              <button type="button" class="preset" data-a="4" data-b="5" aria-pressed="false">4:5</button>
+              <button type="button" class="preset" data-a="3" data-b="2" aria-pressed="false">3:2</button>
+              <button type="button" class="preset" data-a="16" data-b="9" aria-pressed="false">16:9</button>
+              <button id="crop-swap" type="button">Swap</button>
+              <button id="crop-reset" type="button">Reset</button>
+              <button id="crop-done" type="button">Done</button>
+            </span>
+            <p id="crop-size" class="hint crop-size" hidden></p>
+            <p id="crop-help" class="visually-hidden">
+              Arrow keys move the box, Shift for 10 pixels. Arrow keys on its bottom-right corner
+              resize it.
+            </p>
+            <p id="crop-status" class="visually-hidden" role="status"></p>
+          </div>
         </figure>
 
         <form id="controls" class="controls" autocomplete="off">
