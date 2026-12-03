@@ -2546,7 +2546,13 @@ necessary during build, create a new spec rather than expanding this one.
 - M30 E2. M31 green. M32 26 red (D1 D2 D2b D3 D5 D6 D7 D8 T1 T2 T3 T4 K1–K5 O1–O4 E1 E2 NF1 A1 A2).
 - Green: M5a, M13, M18, M18b, M31, as the design called them. No cell of the spec's table was wrong.
 
-**CI:** read after the final push (see the PR and the report).
+**CI** (head 29f706c6, the build plus a merge of main that carries the pin-project-lite bump):
+- The first CI run, before the harness fix, failed the page leg with 11 of 58 rows: H14 at 234 ms and ten geometry rows off by 1-2 px. The page's ratio was 0.505615 on the Linux runner, against 0.514990 on the Mac, because a classic scrollbar took width. That was a wrong design call: the rows' literals assume no scrollbar.
+- The fix is in the harness only. It hides scrollbars after every metrics override, and `openPhoto` throws unless `clientWidth` is 1200. No row literal changed.
+- With the fix: `ddphotos-page: 58 rows, 1 failed`. D1, D7, T1, T2 and E1 pass, so the ten geometry rows are green. The only failure is H14: `the make took 241 ms, not under 200 ms`. The bound is untouched, and the job was not re-run.
+- H14 is a slow runner, not this change: main's own code reads 241 ms on PR #278, a `Cargo.lock`-only PR. On the Mac H14 reads 117 ms.
+- `ddphotos-parity`: `16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 173 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures, K=1 (cap 78)`.
+- Every other leg passes, including cargo-deny after the bump.
 
 ### Build-phase reflection (3 questions, short answers)
 
