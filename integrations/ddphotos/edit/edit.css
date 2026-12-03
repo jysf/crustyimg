@@ -385,8 +385,6 @@ pre {
   border-radius: 0;
 }
 
-/* `.frame img` sets a display, which would otherwise show a hidden preview. */
-
 .crop-view {
   position: relative;
   touch-action: none;
