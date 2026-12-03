@@ -375,6 +375,8 @@ async function openPhoto(which, label) {
   if (seen.href !== `${baseUrl}${photoPath(which)}` || seen.renders !== LOADED || seen.size !== PHOTOS[which].size) {
     throw new Stop(`${label}: not ${which}'s fresh document: ${q(seen)}`);
   }
+  const width = await read("document.documentElement.clientWidth");
+  if (width !== 1200) throw new Stop(`${label}: layout width ${width}, expected 1200 (a scrollbar takes width)`);
 }
 
 const click = (id) => read(`${byId(id)}.click()`);
@@ -501,6 +503,8 @@ async function run(args, chromePath) {
       deviceScaleFactor: 1,
       mobile: false,
     });
+    // A classic scrollbar takes width on Linux; the rows' literals assume none.
+    await cdp.send("Emulation.setScrollbarsHidden", { hidden: true });
     await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source: COUNTER });
 
     // W: a landscape WebP.
@@ -922,6 +926,7 @@ async function run(args, chromePath) {
     // D7 D1 at a device pixel ratio of 2: both sides of the ratio are CSS px, so the box is the same.
     {
       await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 2, mobile: false });
+      await cdp.send("Emulation.setScrollbarsHidden", { hidden: true });
       const p = [];
       try {
         await openPhoto("W", "D7");
@@ -940,6 +945,7 @@ async function run(args, chromePath) {
         check(p, await readBox(), box(13, 0, 1339, 1071), "");
       } finally {
         await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+        await cdp.send("Emulation.setScrollbarsHidden", { hidden: true });
       }
       row("D7 a drag at a device pixel ratio of 2", problemsOf(p));
     }
