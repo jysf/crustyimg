@@ -556,6 +556,17 @@ Out, and where each lives:
    pixels converted through the ratio.
 5. **H23.** Recommend taking it (one row, the format-change variant of H22). The alternative is H22 alone.
 
+### Maintainer rulings (2026-12-02)
+
+All five recommendations accepted.
+1. **One spec at [M].** No split.
+2. **DEC-120 rule 4** is settled as the generation check in `makeCopy`, above `showFit` (row H22). Live plans in
+   crop mode get no check of their own. It is written as an amendment to DEC-120's rule 4, not a new DEC. Design
+   writes the new rule 4 wording; the build edits DEC-120's file.
+3. **Escape: no binding.**
+4. **The key step is 1 and 10 copy pixels**, so the size line moves by exactly that.
+5. **H23 is taken**: H22's case with a format change in place of the second position change.
+
 ## Inputs
 
 - **Files to read:** `path/to/file.ext` — why

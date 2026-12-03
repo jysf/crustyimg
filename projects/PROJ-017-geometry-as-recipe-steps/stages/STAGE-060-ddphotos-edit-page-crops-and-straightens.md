@@ -219,6 +219,9 @@ In build order.
   M13 is vacuous. The corner miss has two causes, `.frame`'s 8 px radius and the box's 2 px border, and the fix
   was driven (E1). New: Crop must cancel a pending preview (C2). B takes H14's time on a pass. See SPEC-167's
   `## Frame`.
+  **Ruled 2026-12-02:** all five frame recommendations accepted: one spec at [M]; DEC-120 rule 4 amended to the
+  `makeCopy` generation check (H22); no Escape binding; key steps of 1 and 10 copy pixels; H23 taken. See SPEC-167's
+  "Maintainer rulings".
 - [ ] (not yet written) — [S] **Straighten on the page.** An angle control emitting a
   `rotate` step in `crop-to-fit` mode, ordered before `crop` so a straighten-then-crop is the
   natural flow. Parity rows within STAGE-059's stated bound. Waits for STAGE-059.
