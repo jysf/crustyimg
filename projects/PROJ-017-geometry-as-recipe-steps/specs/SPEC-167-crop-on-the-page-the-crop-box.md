@@ -73,15 +73,15 @@ cost:
       date: 2026-12-02
       model: claude-sonnet-5-5
       interface: claude-code
-      tokens_total: 8608455
+      tokens_total: 15329999
       tokens_breakdown:
-        input: 128
-        cache_creation: 150757
-        cache_read: 8424368
-        output: 33202
-      estimated_usd: 3.59
+        input: 248
+        cache_creation: 246074
+        cache_read: 15024556
+        output: 59121
+      estimated_usd: 6.32
       rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
-      note: "Measured just before the last commit, from the session JSONL found by content, deduped by message.id (max output_tokens); 61 messages, all claude-sonnet-5-5, no subagents. Excludes the last few turns."
+      note: "Measured just before the last commit, from the session JSONL found by content, deduped by message.id (max output_tokens); 114 messages, all claude-sonnet-5-5, no subagents. Measured at the last turn, after the CI fix; includes the scrollbar fix and the CI reads."
   totals:
     tokens_total: 0
     estimated_usd: 0
@@ -2550,7 +2550,7 @@ necessary during build, create a new spec rather than expanding this one.
 - The first CI run, before the harness fix, failed the page leg with 11 of 58 rows: H14 at 234 ms and ten geometry rows off by 1-2 px. The page's ratio was 0.505615 on the Linux runner, against 0.514990 on the Mac, because a classic scrollbar took width. That was a wrong design call: the rows' literals assume no scrollbar.
 - The fix is in the harness only. It hides scrollbars after every metrics override, and `openPhoto` throws unless `clientWidth` is 1200. No row literal changed.
 - With the fix: `ddphotos-page: 58 rows, 1 failed`. D1, D7, T1, T2 and E1 pass, so the ten geometry rows are green. The only failure is H14: `the make took 241 ms, not under 200 ms`. The bound is untouched, and the job was not re-run.
-- H14 is a slow runner, not this change: main's own code reads 241 ms on PR #278, a `Cargo.lock`-only PR. On the Mac H14 reads 117 ms.
+- H14 is a known failure outside this spec: main's own code reads 241 ms on PR #278, a `Cargo.lock`-only PR. On the Mac H14 reads 117 ms. The bound is unchanged; the page leg stays red on this row until the runner or the bound is dealt with separately.
 - `ddphotos-parity`: `16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 173 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures, K=1 (cap 78)`.
 - Every other leg passes, including cargo-deny after the bump.
 
