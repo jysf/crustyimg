@@ -198,7 +198,7 @@ In build order.
   encodes). See SPEC-166's "Maintainer rulings".
   **Shipped 2026-11-28 as the split half** (PR #276, verify APPROVED at `268f730b`, DEC-120): the scope text above is the
   pre-split entry; the box, presets and keys moved to the crop-box entry below.
-- [ ] (not yet written) — [M] **Crop on the page: the crop box.** The second half of the entry above, split at
+- [ ] **SPEC-167** (framed 2026-12-02) — [M] **Crop on the page: the crop box.** The second half of the entry above, split at
   SPEC-166's frame. The Crop button and the box over the oriented base (`meta.bytes`), presets, Swap, Reset and
   Done, Pointer Events with `touch-action: none` and `setPointerCapture`, keys, ARIA, the live size line and the
   live note from a `plan` per move (0.4 ms median at SPEC-166's frame), Crop disabled while a copy encodes, handle
@@ -212,6 +212,13 @@ In build order.
   measured make time only on a failure. Printing it on a pass too would show how close a slow CI runner is to the
   200 ms bound.
   **Reserved: SPEC-167** (2026-12-02, frame prompt `specs/prompts/SPEC-167-frame.md`).
+  **Framed 2026-12-02: GO at [M], no split.** Prototyped on a scratch copy and driven headless: 10 of its 29 page
+  rows and 10 of its 15 mutants were driven through `DDPHOTOS_EDIT_DIR`. The stale "blocked" plan was driven on
+  `main`: the old form's block showed for 203 ms with no note. The fix is the generation check above `showFit`
+  (row H22). DEC-120 rule 4 is settled as that check: no live-plan check, because the worker replies in order and
+  M13 is vacuous. The corner miss has two causes, `.frame`'s 8 px radius and the box's 2 px border, and the fix
+  was driven (E1). New: Crop must cancel a pending preview (C2). B takes H14's time on a pass. See SPEC-167's
+  `## Frame`.
 - [ ] (not yet written) — [S] **Straighten on the page.** An angle control emitting a
   `rotate` step in `crop-to-fit` mode, ordered before `crop` so a straighten-then-crop is the
   natural flow. Parity rows within STAGE-059's stated bound. Waits for STAGE-059.
@@ -231,7 +238,7 @@ In build order.
   no gate for the bundle the page actually loads. Add a slim baseline and tolerance, or say in the
   Success Criteria that the full build's gate stands in for it. Found at SPEC-161's frame.
 
-**Count:** 7 resolved (6 shipped specs, 1 folded) / 0 active / 4 pending — re-derived 2026-11-28 at SPEC-166's ship, over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (6), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (0) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (4)
+**Count:** 7 resolved (6 shipped specs, 1 folded) / 1 active / 3 pending — re-derived 2026-12-02 at SPEC-167's frame, over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (6), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (1) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (3)
 
 ## Design Notes
 
