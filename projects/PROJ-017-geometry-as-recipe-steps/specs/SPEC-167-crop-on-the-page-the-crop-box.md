@@ -42,7 +42,20 @@ value_link: "STAGE-060's crop on the page: a photo owner places a crop box over 
 # See AGENTS.md §4 and docs/cost-tracking.md. interface: claude-code |
 # claude-ai | api | ollama | other.
 cost:
-  sessions: []
+  sessions:
+    - cycle: frame
+      date: 2026-12-02
+      model: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 11951268
+      tokens_breakdown:
+        input: 138
+        cache_creation: 215936
+        cache_read: 11647772
+        output: 87422
+      estimated_usd: 9.36
+      rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured at the last turn after the frame push, from the session JSONL found by content, deduped by message.id (max output_tokens); 67 messages, all claude-opus-5-5, no subagents. Excludes this cost commit's own turn."
   totals:
     tokens_total: 0
     estimated_usd: 0
