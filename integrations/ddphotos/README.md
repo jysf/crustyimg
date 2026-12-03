@@ -109,9 +109,10 @@ To update the page, replace the whole `edit` folder, then Build (and Export) aga
 | | |
 |---|---|
 | **Size** | Long edge: as published, 1200, 1080, 800 or 400 px. Never upscales. |
+| **Crop** | Crop shows the photo, upright, with a box over it. Drag the box or its edges and corners, or pick 1:1, 4:5, 3:2 or 16:9: a preset follows the photo's orientation, and Swap turns it. Arrow keys move the box (Shift for 10 pixels), and arrow keys on its bottom-right corner resize it. Reset goes back to the whole photo. The line under the photo gives the crop and the copy's size as you go, and the note above Make says when the watermark cannot fit. Done shows the finished preview; Make is off until then. |
 | **Watermark** | Text, position, size (scaled to the output, made smaller when it would not fit the photo or would cover too much of it, and Make is blocked, with the reason, when it cannot fit at any size), colour, opacity. Uses crustyimg's bundled font. |
 | **Format** | JPEG (searched for the smallest file that scores 90 for similarity), AVIF (fixed high quality), PNG, WebP (lossless only in this build), or let the engine choose (the smallest file at high, not identical, quality: usually AVIF). |
-| **Preview** | Live, re-rendered by the engine about 200 ms after each change. |
+| **Preview** | Live, re-rendered by the engine about 200 ms after each change (not while you crop: Done shows it). |
 | **CLI** | Every result shows the same edit as a crustyimg recipe, plus the `crustyimg apply` command to run on the original file. Optional: only for people with the crustyimg CLI installed. Run it in the folder named by the album's `base:` entry (listed under `bases:` in `albums.yaml`, relative to the site folder), with the recipe saved there as `edit.toml`: the command uses the photo's path relative to that folder. Run it on the original or on a file at least as large as the web copy: a smaller file gives a smaller image, or a refused watermark, with no warning. |
 
 Work runs in a Web Worker, so the page stays responsive during an encode. The JPEG
@@ -124,9 +125,9 @@ has not been measured.
 - **It edits the published copy, not the original.** ddphotos publishes a 1600 px lossy
   WebP. The originals stay with the site owner. The CLI recipe on each result is the way
   to make the same edit from the original.
-- **No crop, rotate, flip, pad, trim or colour on the page yet.** Recipes can crop, rotate, flip, pad and trim
-  (`op = "crop"`, `op = "rotate"`, `op = "flip"`, `op = "pad"`, `op = "trim"`), but the edit page doesn't offer any of them
-  yet. Colour grading is planned in PROJ-015.
+- **No rotate, flip, pad, trim or colour on the page yet.** Recipes can rotate, flip, pad and trim
+  (`op = "rotate"`, `op = "flip"`, `op = "pad"`, `op = "trim"`), but the edit page offers only crop.
+  Colour grading is planned in PROJ-015.
 - **Edits are not saved.** The site is static, so the page can only download files.
 - **No way in from the lightbox.** ddphotos has no hook for adding a button to its
   photo viewer, so visitors reach `/edit/` by URL. A small upstream change to ddphotos

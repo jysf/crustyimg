@@ -7,7 +7,7 @@
 task:
   id: SPEC-167
   type: story                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: M                    # S | M | L  (L means split it)
@@ -69,6 +69,19 @@ cost:
       estimated_usd: 17.81
       rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
       note: "Measured at the last turn after the design push, from the session JSONL found by content, deduped by message.id (max output_tokens); 105 messages, all claude-opus-5-5, no subagents. Excludes this cost commit's own turn."
+    - cycle: build
+      date: 2026-12-02
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 15329999
+      tokens_breakdown:
+        input: 248
+        cache_creation: 246074
+        cache_read: 15024556
+        output: 59121
+      estimated_usd: 6.32
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured just before the last commit, from the session JSONL found by content, deduped by message.id (max output_tokens); 114 messages, all claude-sonnet-5-5, no subagents. Measured at the last turn, after the CI fix; includes the scrollbar fix and the CI reads."
   totals:
     tokens_total: 0
     estimated_usd: 0
@@ -2486,37 +2499,73 @@ necessary during build, create a new spec rather than expanding this one.
 
 *Filled in at the end of the **build** cycle, before advancing to verify.*
 
-- **Branch:**
-- **PR (if applicable):**
-- **All acceptance criteria met?** yes/no
-- **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
-- **Files this diff touches** — **list every one**, with a phrase on what changed
-  in each. Not "src/foo and tests": the enumeration is what a verify cycle diffs
-  the real change against, and what tells you whether every affected `DEC-*` has
-  the path in its `affected_scope`. SPEC-122's Deviations claimed "`src/operation`
-  and `tests/` only" and was wrong by two `scripts/` files, which left
-  `affected_scope` blind; SPEC-124's build added this section by hand after that
-  lesson and still listed 8 of its 9 files. It is a checklist because it is easy
-  to get wrong from memory — build it from `git diff --name-only`, not recall.
-  - `path/to/file` — <what changed>
+- **Branch:** `feat/spec-167-crop-box`
+- **PR (if applicable):** #277 (draft)
+- **All acceptance criteria met?** yes (the CI legs are read in the PR, see below)
+- **New decisions emitted:** none (DEC-120's rule 4 amended)
+- **Files this diff touches** (`git diff --name-only origin/main...HEAD`: 6 files before this commit; this commit adds the spec, so 7 with it):
+  - `integrations/ddphotos/edit/index.html`: the crop view, box and 8 handles in `#frame`, and the tool row after the caption
+  - `integrations/ddphotos/edit/edit.css`: the crop block appended
+  - `integrations/ddphotos/edit/edit.js`: import, `readEdit`, `showFit`, `syncMake`, `makeCopy`'s guard and order, the base image's blob URL, the form's `input` branch, `listenCrop()`, the crop-mode section
+  - `tests/ddphotos_page.mjs`: P and S, `__plans`, H14's pass line, the helpers, 37 rows, the header comment
+  - `integrations/ddphotos/README.md`: the Crop row, the Preview row, the limit
+  - `decisions/DEC-120-the-edit-page-shows-a-reply-only-for-the-state-it-was-asked-for.md`: rule 4 amended, rules 1, 2, 5, `affected_scope`, Validation
+  - the spec itself (and its `cycle`)
 - **Deviations from spec:**
-  - [list]
-- **Follow-up work identified:**
-  - [any new specs for the stage's backlog]
+  - The helpers, rows, DOM, CSS and crop section were applied from the spec's code blocks by script, not retyped.
+  - The first `git push` needed `--set-upstream` (a new branch); it was not refused.
+  - M31: the fixed page never had the extra rule, so M31 ran as an identical copy of the fixed page (green).
+  - The page was written before the red baseline run; the baseline ran against a copy of today's page from `HEAD` (`git archive`), and the rows were committed and pushed alone first.
+- **Follow-up work identified:** none.
+
+**Evidence**
+- **Red baseline** (today's page via the override): `ddphotos-page: 20 rows, 1 failed`, `FAIL Error: TypeError: Cannot read properties of null (reading 'click')` at D1. Nothing before D1 was red.
+- **Green:** `ddphotos-page: 58 rows, 0 failed`, 83 s on the Mac; H14 `the make took 102 ms`.
+- **Delayed body** (scratch `serve.mjs`, headers flushed, `.html` body held 1,500 ms): a `fetch` saw headers at 7 ms and the body at 1514 ms; last line `ddphotos-page: 58 rows, 0 failed`, 155 s, H14 108 ms. Not committed.
+- **`disabled =` grep:** `edit.js:226` (Make, `syncMake`), `:227` (Crop, `syncMake`), `:470` (Swap, `drawCrop`).
+- **Parity:** `16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 173 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures, K=1 (cap 78)`; `--self-test` N1–N5, 5 PASS; `just demo-smoke` passes.
+- **Forbidden paths:** `git diff --stat origin/main...HEAD -- src tests/*.rs tests/ddphotos_parity.mjs .github justfile scripts CHANGELOG.md recipe.js worker.js` is empty.
+- **Overlap:** after the last fetch, `origin/main` is 0 commits ahead; PR #277 is the only open PR.
+- **Temp folders:** system `ddphotos-*` count 0 before and 0 after; run folders went under the scratchpad `tmp/` (about 390 MB of `just` and Chrome output, deleted at the end); `target/` (1.2 GB) deleted at the end.
+
+**Acceptance criteria** (each covered by its named rows, all green in the 58)
+- [x] AC1  - [x] AC2  - [x] AC3  - [x] AC4  - [x] AC5  - [x] AC6  - [x] AC7  - [x] AC8  - [x] AC9
+- [x] AC10  - [x] AC11  - [x] AC12  - [x] AC13  - [x] AC14  - [x] AC15  - [x] AC16  - [x] AC17  - [x] AC18
+
+**Mutation table, re-driven** (all through `DDPHOTOS_EDIT_DIR`, each run printing `EDIT_DIR overridden: <copy>`, `git status --porcelain` empty; every red set equals the spec's):
+- M1 14 red: D1 D2 D2b D3 D5 D7 D8 T1 T2 T4 E1 E2 NF1 A2.
+- M2 D1 D2b D7. M3 10 red: D1 D2b D3 D7 T1 T2 E1 E2 NF1 A2.
+- M4 D2b D8 T2 (not D4): `D2b ... renders while held {"load":1,"preview":3,"make":0}, expected {"load":1,"preview":2,"make":0}`.
+- M5a green. M5b D5: `plans after Done 4, expected 0`.
+- M9 T1 T4. M10 D6 D8 NF1: `D6 ... {"x":130,...}, expected {"x":261,...}`.
+- M11 C1. M12 E1. M12b D6 E1 E2. M13 green.
+- M15 H22 H23. M16 C2. M17 C3 C6. M18 green. M18b green. M19 C7.
+- M20 C3 only (C6 green). M21 D8. M22 T3. M23 C5.
+- M24 K1 K2 K3 K4 K5 A1. M25 K2 K3. M26 O1 O2 O3 O4 A1. M27 A1.
+- M28 A2: `changes to #make-blocked over the drag 6, expected 1`.
+- M30 E2. M31 green. M32 26 red (D1 D2 D2b D3 D5 D6 D7 D8 T1 T2 T3 T4 K1–K5 O1–O4 E1 E2 NF1 A1 A2).
+- Green: M5a, M13, M18, M18b, M31, as the design called them. No cell of the spec's table was wrong.
+
+**CI** (head 29f706c6, the build plus a merge of main that carries the pin-project-lite bump):
+- The first CI run, before the harness fix, failed the page leg with 11 of 58 rows: H14 at 234 ms and ten geometry rows off by 1-2 px. The page's ratio was 0.505615 on the Linux runner, against 0.514990 on the Mac, because a classic scrollbar took width. That was a wrong design call: the rows' literals assume no scrollbar.
+- The fix is in the harness only. It hides scrollbars after every metrics override, and `openPhoto` throws unless `clientWidth` is 1200. No row literal changed.
+- With the fix: `ddphotos-page: 58 rows, 1 failed`. D1, D7, T1, T2 and E1 pass, so the ten geometry rows are green. The only failure is H14: `the make took 241 ms, not under 200 ms`. The bound is untouched, and the job was not re-run.
+- H14 is a known failure outside this spec: main's own code reads 241 ms on PR #278, a `Cargo.lock`-only PR. On the Mac H14 reads 117 ms. The bound is unchanged; the page leg stays red on this row until the runner or the bound is dealt with separately.
+- `ddphotos-parity`: `16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 173 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures, K=1 (cap 78)`.
+- Every other leg passes, including cargo-deny after the bump.
 
 ### Build-phase reflection (3 questions, short answers)
 
 Process-focused: how did the build go? What friction did the spec create?
 
 1. **What was unclear in the spec that slowed you down?**
-   — <answer>
+   — Nothing. The code blocks were complete enough to apply by script; the only gap was that a new branch's first push needs an upstream.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — The demo smoke needs its `TMPDIR` folder to exist before it runs; the build notes only say to make one per run.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Run the red baseline before applying the page, not after (I applied the page first and took the baseline from a `git archive` copy). No design call turned out wrong.
 
 ---
 

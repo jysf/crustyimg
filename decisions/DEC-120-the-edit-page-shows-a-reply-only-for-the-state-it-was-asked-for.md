@@ -26,6 +26,7 @@ superseded_by: null
 
 affected_scope:
   - integrations/ddphotos/edit/edit.js
+  - integrations/ddphotos/edit/index.html
   - integrations/ddphotos/edit/recipe.js
   - tests/ddphotos_page.mjs
   - tests/ddphotos_parity.mjs
@@ -41,19 +42,23 @@ tags:
 ## Decision
 
 1. **A `make` reply is shown only while the form generation it was asked under is current.** The
-   generation is bumped by every form `input` (and, from the crop box's entry, by every crop change
-   and by Done). `makeCopy` captures it before it plans, and checks it after the plan and after the
+   generation is bumped by every form `input`, by every crop change and by Done. `makeCopy` captures it before it plans, and checks it after the plan and after the
    make. A stale plan makes nothing. A stale reply is dropped, with the note "The form changed while
    the copy was being made. Make it again."
 2. **Make is enabled only when the plan isn't blocked and no copy is being made**, through one
-   function (`syncMake`), the only code that sets the button's `disabled`. The crop box's entry adds
-   "and the page isn't in crop mode" to that one expression.
+   function (`syncMake`), the only code that sets the button's `disabled`. The expression also
+   requires that the page isn't in crop mode, and Make is the form's only submit button.
 3. **An action that changes the crop ends a drag in progress; one that changes nothing returns the
    same state** (`cropReducer`: `swap`, `key-move`, `key-resize`; `drag-move` keeps the drag).
-4. **(For the crop box's entry, not built here.)** A `plan` reply is drawn only if it is the latest
-   one sent. That entry drives whether this needs a check of its own.
+4. **A plan reply is drawn only for the form it was asked for.** `makeCopy` checks the generation
+   before it draws its plan: a plan for a form that changed while it was in flight draws neither the
+   block nor the fit, and shows the stale-copy note. Entering crop mode drops a preview whose plan is
+   in flight. The live plans in crop mode need no check of their own: there is one worker, it replies
+   in the order it was asked, and each later state sends a later plan, so the last reply drawn is
+   always for the latest state.
 5. Each rule has a page or Node row for every operation that can be in flight when the state
-   changes: a preview, a plan and a make. The rows are H12–H20 and X32–X35.
+   changes: a preview, a plan and a make. The rows are H12–H20, H22, H23, C1–C7, D2b, D5, D8 and T2
+   on the page, and X32–X35 in Node.
 
 ## Context
 
@@ -84,8 +89,10 @@ box back. These rules generalise that "never" into one rule per in-flight operat
 
 ## Validation
 
-`tests/ddphotos_page.mjs`: H12–H21. `tests/ddphotos_parity.mjs`: X32–X35. Revisit when the crop box
-lands and adds crop changes to the generation.
+`tests/ddphotos_page.mjs`: H12–H23, C1–C7, D2b, D5, D8 and T2. `tests/ddphotos_parity.mjs`: X32–X35.
+
+Amended 2026-12-02 (SPEC-167): rule 4 settled as the `makeCopy` check; live plans need none (M13
+driven green both ways).
 
 ## References
 

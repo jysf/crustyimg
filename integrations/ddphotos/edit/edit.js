@@ -9,7 +9,7 @@
 //      /edit/index.html?album=<slug>             pick a photo
 //      /edit/index.html?album=<slug>&photo=<n>   edit photo n (1-based, like permalinks)
 
-import { cliRecipe, pixelRecipe } from "./recipe.js";
+import { cliRecipe, cropBox, cropReducer, pixelRecipe, sizeLine, toCopyDelta } from "./recipe.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -199,7 +199,7 @@ async function readEdit() {
       wmOpacity: $("wm-opacity").value,
       format: $("format").value,
     },
-    crop: null,
+    crop: cropState.crop,
   });
   return reply.edit;
 }
@@ -208,7 +208,8 @@ async function readEdit() {
 /// reason Make is blocked when no size fits.
 function showFit(edit) {
   blocked = edit.blocked !== null;
-  $("make-blocked").hidden = !blocked;
+  // A status region: written only when the fit changes, not on every plan in crop mode.
+  if ($("make-blocked").hidden === blocked) $("make-blocked").hidden = !blocked;
   syncMake();
   $("wm-capped").hidden = blocked || !edit.watermark?.capped;
 }
@@ -218,10 +219,12 @@ let blocked = false;
 // Whether a copy is being made: from the click until its reply has been handled.
 let making = false;
 
-/// Make is enabled only when the plan is not blocked and no copy is being made. This is the
-/// one place that sets the button's `disabled`.
+/// Make is enabled only when the plan is not blocked, no copy is being made and the crop box is
+/// not open. Crop is disabled while a copy is made. This is the one place that sets either
+/// button's `disabled`.
 function syncMake() {
-  $("make").disabled = blocked || making;
+  $("make").disabled = blocked || making || cropMode;
+  $("crop").disabled = making;
 }
 
 // ── the editor ───────────────────────────────────────────────────────────────
@@ -287,7 +290,7 @@ const STALE_COPY = "The form changed while the copy was being made. Make it agai
 async function makeCopy(event) {
   event.preventDefault();
   // A second submit while a copy is being made does nothing, even if the button lags.
-  if (making) return;
+  if (making || cropMode) return;
   making = true;
   syncMake();
   // The form this copy is made from: a change after this point makes the copy stale.
@@ -301,15 +304,16 @@ async function makeCopy(event) {
       showError(`Could not make the copy: ${e.message}`);
       return;
     }
+    if (generation !== formGeneration) {
+      // The form changed while the plan was in flight: the plan is for a form no longer on
+      // screen, so it draws nothing, not even its block.
+      showError(STALE_COPY, "note", "make");
+      return;
+    }
     // The button is disabled while the plan is blocked, but it can lag the form by the preview's
     // debounce. Plan again, and make nothing from a blocked plan.
     showFit(edit);
     if (edit.blocked) return;
-    if (generation !== formGeneration) {
-      // The form changed while the plan was in flight: the plan is for a form no longer on screen.
-      showError(STALE_COPY, "note", "make");
-      return;
-    }
     button.textContent = edit.format === "avif" || edit.format === "" ? "Encoding (this can take a few seconds)…" : "Encoding…";
     $("result").hidden = true;
     $("error").hidden = true;
@@ -392,6 +396,9 @@ async function showEditor(album, index, config) {
     }),
     startEngine(),
   ]);
+  // The crop box's base image: the published photo, made before the bytes are transferred to the
+  // worker (a transfer empties them). It is reused on every entry and freed with the document.
+  $("crop-base").src = URL.createObjectURL(new Blob([bytes]));
   const meta = await ask("load", { bytes }, [bytes]);
   photo = { album, entry, index, width: meta.width, height: meta.height };
   // The web copy's upright size, which the CLI panel names: the size to run the recipe
@@ -407,13 +414,193 @@ async function showEditor(album, index, config) {
       $("wm-opacity-out").textContent = `${Math.round(e.target.value * 100)}%`;
     }
     $("wm-fields").classList.toggle("off", !$("wm-on").checked);
-    if (e.target.id !== "format") schedulePreview();
+    if (cropMode) planLive();
+    else if (e.target.id !== "format") schedulePreview();
     else $("result").hidden = true;
   });
   form.addEventListener("submit", makeCopy);
+  listenCrop();
   $("wm-fields").classList.add("off");
   syncMake();
   runPreview();
+}
+
+// ── the crop mode ────────────────────────────────────────────────────────────
+
+// The crop and its controls' state (`cropReducer`'s `{ crop, preset, drag }`).
+let cropState = cropReducer(null, { type: "reset" });
+// Whether the crop box is on screen in place of the preview.
+let cropMode = false;
+// The pointer that is dragging the box: its id, where it went down, and the shown image's
+// width over the photo's, read once at the press. Null when no pointer is down.
+let gesture = null;
+// Plans for the size line still in flight, and whether the status should repeat the line
+// once they have all landed.
+let livePlans = 0;
+let announcePending = false;
+let keyTimer = null;
+
+/// Apply a crop action. A new crop is a change to the form: it bumps the generation, redraws
+/// the box and asks for a plan. An action that changes nothing does nothing.
+function cropDispatch(action) {
+  const next = cropReducer(cropState, action, photo);
+  if (next === cropState) return;
+  const cropChanged = next.crop !== cropState.crop;
+  cropState = next;
+  drawCrop();
+  if (cropChanged) {
+    formGeneration++;
+    planLive();
+  }
+}
+
+/// Draw the box, as fractions of the shown photo, and the buttons' state.
+function drawCrop() {
+  const { x, y, w, h } = cropBox(cropState.crop, photo);
+  const s = $("crop-box").style;
+  s.left = `${(x / photo.width) * 100}%`;
+  s.top = `${(y / photo.height) * 100}%`;
+  s.width = `${(w / photo.width) * 100}%`;
+  s.height = `${(h / photo.height) * 100}%`;
+  const p = cropState.preset;
+  for (const b of document.querySelectorAll("#crop-controls .preset")) {
+    const on = p !== null && p[0] === Number(b.dataset.a) && p[1] === Number(b.dataset.b);
+    b.setAttribute("aria-pressed", String(on));
+  }
+  $("crop-swap").disabled = cropReducer(cropState, { type: "swap" }, photo) === cropState;
+}
+
+/// Plan the crop on screen, for the size line and the watermark's fit. The one worker replies
+/// in order, so the last reply to land is for the latest crop.
+async function planLive() {
+  const crop = cropState.crop;
+  livePlans++;
+  try {
+    const edit = await readEdit();
+    showFit(edit);
+    $("crop-size").textContent = sizeLine(edit, photo, crop);
+    clearError("crop");
+  } catch (e) {
+    showError(`Could not plan the crop: ${e.message}`, "error", "crop");
+  } finally {
+    livePlans--;
+    if (livePlans === 0 && announcePending) announce();
+  }
+}
+
+/// Repeat the size line in the status, once the plans in flight have landed.
+function announce() {
+  if (livePlans > 0) {
+    announcePending = true;
+    return;
+  }
+  announcePending = false;
+  $("crop-status").textContent = $("crop-size").textContent;
+}
+
+function enterCrop() {
+  // A preview scheduled or in flight before Crop would render in crop mode.
+  clearTimeout(previewTimer);
+  previewSeq++;
+  $("busy").hidden = true;
+  cropMode = true;
+  syncMake();
+  $("crop").setAttribute("aria-pressed", "true");
+  $("frame").classList.add("cropping");
+  $("preview").hidden = true;
+  $("result").hidden = true;
+  $("crop-view").hidden = false;
+  $("crop-controls").hidden = false;
+  $("crop-size").hidden = false;
+  drawCrop();
+  planLive();
+  $("crop-box").focus();
+}
+
+function leaveCrop() {
+  gesture = null;
+  clearTimeout(keyTimer);
+  cropDispatch({ type: "done" });
+  cropMode = false;
+  // The crop on screen is the one the next copy is made from.
+  formGeneration++;
+  syncMake();
+  $("crop").setAttribute("aria-pressed", "false");
+  $("frame").classList.remove("cropping");
+  $("crop-view").hidden = true;
+  $("crop-controls").hidden = true;
+  $("crop-size").hidden = true;
+  $("preview").hidden = false;
+  schedulePreview();
+  $("crop").focus();
+}
+
+/// The shown photo's width over the photo's, for turning a pointer's CSS pixels into photo pixels.
+function cropRatio() {
+  return $("crop-base").getBoundingClientRect().width / photo.width;
+}
+
+function endGesture(e) {
+  if (!gesture || e.pointerId !== gesture.id) return;
+  gesture = null;
+  cropDispatch({ type: "drag-end" });
+  announce();
+}
+
+// An arrow key moves the box, or resizes it on the focused bottom-right corner, by 1 photo
+// pixel, or 10 with Shift. Alt, Ctrl and Meta are left to the browser.
+const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+function listenCrop() {
+  const box = $("crop-box");
+  $("crop").addEventListener("click", () => (cropMode ? leaveCrop() : enterCrop()));
+  $("crop-done").addEventListener("click", leaveCrop);
+  $("crop-swap").addEventListener("click", () => {
+    cropDispatch({ type: "swap" });
+    announce();
+  });
+  $("crop-reset").addEventListener("click", () => {
+    cropDispatch({ type: "reset" });
+    announce();
+  });
+  $("crop-controls").addEventListener("click", (e) => {
+    const b = e.target.closest(".preset");
+    if (!b) return;
+    cropDispatch({ type: "preset", a: Number(b.dataset.a), b: Number(b.dataset.b) });
+    announce();
+  });
+  box.addEventListener("pointerdown", (e) => {
+    if (gesture || e.button !== 0) return; // one gesture at a time
+    e.preventDefault();
+    box.setPointerCapture(e.pointerId);
+    gesture = { id: e.pointerId, x0: e.clientX, y0: e.clientY, ratio: cropRatio() };
+    cropDispatch({ type: "drag-start", handle: e.target.dataset.handle ?? "move" });
+  });
+  box.addEventListener("pointermove", (e) => {
+    if (!gesture || e.pointerId !== gesture.id) return;
+    // From where the pointer went down, so the rounding happens once, not per move.
+    const dx = toCopyDelta(e.clientX - gesture.x0, gesture.ratio);
+    const dy = toCopyDelta(e.clientY - gesture.y0, gesture.ratio);
+    cropDispatch({ type: "drag-move", dx, dy });
+  });
+  box.addEventListener("pointerup", endGesture);
+  box.addEventListener("pointercancel", endGesture);
+  box.addEventListener("lostpointercapture", endGesture);
+  window.addEventListener("blur", () => {
+    if (!gesture) return;
+    gesture = null;
+    cropDispatch({ type: "drag-end" });
+  });
+  box.addEventListener("keydown", (e) => {
+    const step = ARROWS[e.key];
+    if (!step || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const n = e.shiftKey ? 10 : 1;
+    const type = e.target.dataset.handle === "se" ? "key-resize" : "key-move";
+    cropDispatch({ type, dx: step[0] * n, dy: step[1] * n });
+    clearTimeout(keyTimer);
+    keyTimer = setTimeout(announce, 300);
+  });
 }
 
 $("copy").addEventListener("click", async () => {
