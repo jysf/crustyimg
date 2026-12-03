@@ -18,6 +18,12 @@ Cycle prompts live in `prompts/SPEC-167-<cycle>.md`.
   total, green, also behind a 1,500 ms body delay) and 30 mutants (25 red, 5 green and recorded: M5a, M13, M18, M18b
   equivalent; M31 a redundant rule). Corrections: `#make-blocked` re-written on every plan (A2), a preview in flight at
   Crop (C7), C6 can't see the guard (C3 does), H23 driven on today's order. DEC-120 rule 4 wording written. Design $17.81.
-- [ ] **build** (2026-12-02, `prompts/SPEC-167-build.md`, Sonnet; `just wt feat/spec-167-crop-box -- --model sonnet`)
+- [~] **build** (2026-12-02, `prompts/SPEC-167-build.md`, Sonnet; `just wt feat/spec-167-crop-box -- --model sonnet`)
+  Draft PR #277 at `29c678d6`: 58/0 on the Mac, all 30 mutants match the spec. CI red: 10 drag rows (W shown 15.0 px
+  narrower on Linux, a classic scrollbar) and H14 at 234 ms; cargo-deny red from a yanked `pin-project-lite`, on
+  `main` since 2026-12-03 00:27, not this PR. Build $3.59 (measured early).
+  **Ruled 2026-12-03:** the page check hides scrollbars in its own headless Chrome (`Emulation.setScrollbarsHidden`)
+  and asserts `clientWidth === 1200` in `openPhoto`; the rows' literals stay. H14: if ≥ 200 ms again, re-run the job
+  once; twice red → stop and report.
 - [ ] **verify**
 - [ ] **ship**
