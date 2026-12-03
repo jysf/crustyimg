@@ -5,7 +5,7 @@
 // it cannot see is the page itself: that it loads, how many renders the worker is asked
 // for, that a burst of form changes is one render, and what the CLI panel says. This
 // builds a small fake ddphotos site in a temp folder (the page, the slim wasm package
-// as its vendor/ folder, two photos), serves it, and drives Chrome over the DevTools
+// as its vendor/ folder, five photos), serves it, and drives Chrome over the DevTools
 // Protocol (scripts/lib/chrome.mjs, no browser driver).
 //
 // The render counter is a script injected before the page's own, wrapping
@@ -16,6 +16,8 @@
 // It checks that the page shows a copy only if the form on screen is the one the copy was
 // made from, that Make stays disabled while a copy is being made and comes back after a
 // failed one, and that DDPHOTOS_EDIT_DIR names itself and rejects a path without the page.
+// It also drives the crop box: mouse, touch and keys, the presets, the size line, that crop mode
+// renders nothing and disables Make, and that a plan for a form no longer on screen is never drawn.
 //
 // Run:  node tests/ddphotos_page.mjs --pkg <slim pkg dir> [--keep]
 // `just ddphotos-page` builds the package and runs it; CI runs it after the parity step.
@@ -114,7 +116,8 @@ function parseArgs(argv) {
 // album's index.json (fileName, src.full, src.grid) and the photos. The photos are the
 // parity fixtures: W (a 1600 × 1071 WebP), R (a JPEG stored 1600 × 1071 with an EXIF
 // rotation, upright 1071 × 1600) and T (a 64 × 1600 WebP, so narrow that the watermark
-// has no size that fits it at 400 px).
+// has no size that fits it at 400 px), P (a 1071 × 1600 portrait WebP) and S (a 1071 × 1071
+// square WebP), appended as photos 4 and 5.
 function buildSite(pkg) {
   const site = mkdtempSync(join(tmpdir(), "ddphotos-page-site-"));
   const json = (path, value) => {
@@ -122,8 +125,8 @@ function buildSite(pkg) {
     writeFileSync(join(site, path), JSON.stringify(value));
   };
   json("albums/config.json", { siteName: "Test site", copyrightOwner: "Jane Doe", encrypted: false });
-  json("albums/albums.json", [{ slug: "test", title: "Test album", count: 3, dateSpan: "2026" }]);
-  const photos = ["photo.webp", "photo_rot.jpg", "photo_thin.webp"];
+  json("albums/albums.json", [{ slug: "test", title: "Test album", count: 5, dateSpan: "2026" }]);
+  const photos = ["photo.webp", "photo_rot.jpg", "photo_thin.webp", "photo_portrait.webp", "photo_square.webp"];
   json("albums/test/index.json", {
     slug: "test",
     title: "Test album",
@@ -144,10 +147,13 @@ function buildSite(pkg) {
 // Runs before any page script, in every new document.
 const COUNTER = `
   window.__renders = { load: 0, preview: 0, make: 0 };
+  // Plans for the size line and the fit are counted apart, so the render counts stay as they are.
+  window.__plans = 0;
   const post = Worker.prototype.postMessage;
   Worker.prototype.postMessage = function (msg, ...rest) {
     const type = msg && msg.type;
     if (Object.hasOwn(window.__renders, type)) window.__renders[type]++;
+    if (type === "plan") window.__plans++;
     return post.call(this, msg, ...rest);
   };
 `;
@@ -344,6 +350,127 @@ function runHarness(file, dir, arg) {
     timeout: 60_000,
   });
   return { status: r.status, out: r.stdout ?? "", err: r.stderr ?? "" };
+}
+
+// ── helpers for the crop rows ────────────────────────────────────────────────
+
+// The photos on the fake site, by their number in the album, with their upright sizes.
+const PHOTOS = {
+  W: { n: 1, size: "1600 × 1071" },
+  R: { n: 2, size: "1071 × 1600" },
+  T: { n: 3, size: "64 × 1600" },
+  P: { n: 4, size: "1071 × 1600" },
+  S: { n: 5, size: "1071 × 1071" },
+};
+const photoPath = (which) => `/edit/index.html?album=test&photo=${PHOTOS[which].n}`;
+
+/// Open a photo in a new document and prove it is that photo's fresh document before the row
+/// reads anything: the URL, a fresh render counter and the photo's upright size.
+async function openPhoto(which, label) {
+  await open(photoPath(which));
+  await waitForFirstPreview(label);
+  const seen = await read(
+    `({ href: location.href, renders: JSON.stringify(window.__renders), size: ${byId("cli-size")}.textContent })`,
+  );
+  if (seen.href !== `${baseUrl}${photoPath(which)}` || seen.renders !== LOADED || seen.size !== PHOTOS[which].size) {
+    throw new Stop(`${label}: not ${which}'s fresh document: ${q(seen)}`);
+  }
+}
+
+const click = (id) => read(`${byId(id)}.click()`);
+const clickPreset = (label) =>
+  read(`[...document.querySelectorAll("#crop-controls .preset")].find((b) => b.textContent === ${q(label)}).click()`);
+const line = () => read(`${byId("crop-size")}.textContent`);
+const plans = () => read("window.__plans");
+
+/// The box as the page drew it, in photo pixels: its inline style's percentages of the base
+/// image's natural size, rounded. Read from the DOM, never from the page's code.
+const readBox = () =>
+  read(`(() => {
+    const s = ${byId("crop-box")}.style;
+    const b = ${byId("crop-base")};
+    const f = (v, n) => Math.round((parseFloat(v) / 100) * n);
+    return JSON.stringify({ x: f(s.left, b.naturalWidth), y: f(s.top, b.naturalHeight), w: f(s.width, b.naturalWidth), h: f(s.height, b.naturalHeight) });
+  })()`);
+const box = (x, y, w, h) => JSON.stringify({ x, y, w, h });
+
+/// The base image's shown width over its natural width, and the box's rectangle on screen.
+const ratio = () => read(`${byId("crop-base")}.getBoundingClientRect().width / ${byId("crop-base")}.naturalWidth`);
+const rect = (id) =>
+  read(`(() => { const r = ${byId(id)}.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height }; })()`);
+
+/// Press Crop and wait for the size line.
+async function enterCrop(label) {
+  await click("crop");
+  await waitFor(`!${byId("crop-view")}.hidden && ${byId("crop-size")}.textContent !== ""`, `crop mode on ${label}`);
+  await sleep(150);
+}
+
+/// Let the plans in flight land: a plan's round trip is under 2 ms.
+const quiet = () => sleep(150);
+
+/// A mouse press, moves and release, in CSS pixels on the page.
+const mouse = (type, x, y, down) =>
+  cdp.send("Input.dispatchMouseEvent", {
+    type,
+    x,
+    y,
+    button: type === "mouseMoved" && !down ? "none" : "left",
+    buttons: down ? 1 : 0,
+    clickCount: 1,
+  });
+const press = (x, y) => mouse("mousePressed", x, y, true);
+const moveTo = (x, y) => mouse("mouseMoved", x, y, true);
+const release = (x, y) => mouse("mouseReleased", x, y, false);
+
+/// `n` mouse moves of (`dx`, `dy`) CSS pixels each from (`x`, `y`), with the button down.
+async function moves(x, y, n, dx, dy) {
+  for (let i = 1; i <= n; i++) await moveTo(x + dx * i, y + dy * i);
+  return [x + dx * n, y + dy * n];
+}
+
+const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+
+const KEY_CODES = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Tab: 9, Enter: 13 };
+// CDP's modifier bits.
+const ALT = 1;
+const CTRL = 2;
+const SHIFT = 8;
+async function key(k, modifiers = 0) {
+  const base = { key: k, code: k, windowsVirtualKeyCode: KEY_CODES[k], modifiers };
+  if (k === "Enter") await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", text: "\r", ...base });
+  else await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
+  await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+}
+const focused = () =>
+  read(`(() => { const a = document.activeElement; return a.id || a.dataset.handle || a.textContent.trim(); })()`);
+
+/// Problems as one message, or null.
+const problemsOf = (list) => (list.length ? list.join("; ") : null);
+function check(list, got, want, label) {
+  if (got !== want) list.push(`${label}${got}, expected ${want}`);
+}
+
+/// T at 400 px with the watermark on in the bottom-right corner: no size fits (H9's state).
+async function blockT(label) {
+  await read(
+    `(() => { ${byId("wm-on")}.checked = true; ${byId("size")}.value = "400"; ` +
+      `for (const id of ["wm-on", "size"]) document.getElementById(id).dispatchEvent(new Event("input", { bubbles: true })); })()`,
+  );
+  await waitFor(`!${byId("make-blocked")}.hidden && ${byId("busy")}.hidden`, `the blocked message on ${label}`);
+}
+
+/// What the blocked state shows: "BLOCKED" or "fits", then the size line.
+const fitLine = async () => `${(await read(`${byId("make-blocked")}.hidden`)) ? "fits" : "BLOCKED"} | ${await line()}`;
+
+/// Set the size to `v` and wait for its preview to land (the second preview on a fresh page).
+async function sizeTo(v, previews = 2) {
+  await read(setControl("size", v));
+  await waitFor(
+    `window.__renders.preview === ${previews} && ${byId("busy")}.hidden && ${byId("preview")}.src.startsWith("blob:")`,
+    `the preview at ${v} px`,
+  );
+  await sleep(100);
 }
 
 // ── the run ──────────────────────────────────────────────────────────────────
@@ -551,7 +678,10 @@ async function run(args, chromePath) {
       const slow = `the make took ${took === null ? "an unknown time" : `${Math.round(took)} ms`}, not under 200 ms, so the row did not test the window before the preview's debounce`;
       problem = problem ? `${problem}; ${slow}` : slow;
     }
-    row("H14 a copy that lands inside the debounce is not shown", problem);
+    row(
+      `H14 a copy that lands inside the debounce is not shown${problem === null ? ` (the make took ${Math.round(took)} ms)` : ""}`,
+      problem,
+    );
 
     // H20 a format change schedules no preview, so only the form's own `input` can mark the copy stale.
     await openW("H20");
@@ -628,6 +758,816 @@ async function run(args, chromePath) {
       "H21 DDPHOTOS_EDIT_DIR names itself, and a path without the page exits 1",
       problems21.length ? problems21.join("; ") : null,
     );
+
+    // ── the crop box ───────────────────────────────────────────────────────────
+    // Every row opens its own document and proves it (openPhoto). Boxes are read from the box's
+    // inline style, lines from #crop-size, and both are compared with literals worked out by hand.
+
+    const W_RATIO = 0.514990234375; // W's 1600 px shown 823.984375 CSS px wide at 1200 x 900
+    const TALL_RATIO = 0.421875; // R, P and T: 1600 px shown 675 CSS px tall (75vh of 900)
+
+    // D1 a mouse drag moves the box by the CSS distance over the ratio, rounded once.
+    {
+      await openPhoto("W", "D1");
+      await sizeTo("800");
+      await enterCrop("D1");
+      await clickPreset("4:5");
+      await quiet();
+      const p = [];
+      check(p, await ratio(), W_RATIO, "ratio ");
+      check(p, await readBox(), box(130, 0, 1339, 1071), "4:5 box ");
+      const r = await rect("crop-box");
+      const [cx, cy] = [r.l + r.w / 2, r.t + r.h / 2];
+      await press(cx, cy);
+      await moves(cx, cy, 10, -6, 0);
+      await release(cx - 60, cy);
+      await quiet();
+      // -60 / 0.514990234375 = -116.51, rounded to 117: 130 - 117 = 13.
+      check(p, await readBox(), box(13, 0, 1339, 1071), "");
+      check(p, await line(), "Crop 1339 × 1071 of 1600 × 1071 · the copy will be 800 × 640", "line ");
+      row("D1 a mouse drag moves the box by the distance over the ratio", problemsOf(p));
+    }
+
+    // D2 mid-drag, before the pointer is up, the box and the line already show the move, and
+    // the move sent one plan and no render.
+    {
+      await openPhoto("W", "D2");
+      await enterCrop("D2");
+      await clickPreset("4:5");
+      await quiet();
+      const r = await rect("crop-box");
+      const [cx, cy] = [r.l + r.w / 2, r.t + r.h / 2];
+      await press(cx, cy);
+      const before = await plans();
+      await moveTo(cx - 30, cy);
+      await quiet();
+      const p = [];
+      // -30 / 0.514990234375 = -58.25, rounded to 58: 130 - 58 = 72.
+      check(p, await readBox(), box(72, 0, 1339, 1071), "");
+      check(p, await line(), "Crop 1339 × 1071 of 1600 × 1071 · the copy will be 1339 × 1071", "line ");
+      check(p, (await plans()) - before, 1, "plans for one move ");
+      check(p, await renders(), LOADED, "renders ");
+      await release(cx - 30, cy);
+      row("D2 mid-drag the box and the line show the move", problemsOf(p));
+    }
+
+    // D2b a drag renders nothing: not while the pointer is held still, and not after it is up.
+    {
+      await openPhoto("W", "D2b");
+      await sizeTo("800");
+      await enterCrop("D2b");
+      await clickPreset("4:5");
+      await quiet();
+      const r = await rect("crop-box");
+      const [cx, cy] = [r.l + r.w / 2, r.t + r.h / 2];
+      await press(cx, cy);
+      await moves(cx, cy, 5, -10, 0);
+      await sleep(700);
+      const p = [];
+      check(p, await renders(), AFTER_BURST, "renders while held ");
+      await release(cx - 50, cy);
+      await sleep(700);
+      check(p, await renders(), AFTER_BURST, "renders after the pointer is up ");
+      // -50 / 0.514990234375 = -97.09, rounded to 97: 130 - 97 = 33.
+      check(p, await readBox(), box(33, 0, 1339, 1071), "");
+      row("D2b a drag renders nothing", problemsOf(p));
+    }
+
+    // D3 thirty moves of 1 CSS px are rounded once, from where the pointer went down.
+    {
+      await openPhoto("W", "D3");
+      await enterCrop("D3");
+      await clickPreset("4:5");
+      await quiet();
+      const r = await rect("crop-box");
+      const [cx, cy] = [r.l + r.w / 2, r.t + r.h / 2];
+      await press(cx, cy);
+      await moves(cx, cy, 30, -1, 0);
+      await release(cx - 30, cy);
+      await quiet();
+      // -30 / 0.514990234375 = -58.25, rounded once to 58: 72. Per move it would be 30 x 2 = 60: 70.
+      row("D3 thirty 1 px moves are rounded once", expectEqual(await readBox(), box(72, 0, 1339, 1071)));
+    }
+
+    // D4 entering renders nothing; Done renders one finished preview, of the crop; a second
+    // Done another.
+    {
+      await openPhoto("W", "D4");
+      await sizeTo("800");
+      await enterCrop("D4");
+      const p = [];
+      check(p, await renders(), AFTER_BURST, "renders in crop mode ");
+      await clickPreset("4:5");
+      await quiet();
+      await click("crop-done");
+      await waitFor(`window.__renders.preview === 3 && ${byId("busy")}.hidden`, "the preview after Done");
+      await sleep(400);
+      const shownSize = () => read(`${byId("preview")}.naturalWidth + " × " + ${byId("preview")}.naturalHeight`);
+      check(p, await renders(), '{"load":1,"preview":3,"make":0}', "after Done ");
+      // 1339 x 1071 at 800 px: 1071 x 800 / 1339 = 639.88, rounded to 640.
+      check(p, await shownSize(), "800 × 640", "preview ");
+      check(p, await focused(), "crop", "focus after Done ");
+      await enterCrop("D4 again");
+      await click("crop-done");
+      await waitFor(`window.__renders.preview === 4 && ${byId("busy")}.hidden`, "the preview after a second Done");
+      await sleep(400);
+      check(p, await renders(), '{"load":1,"preview":4,"make":0}', "after a second Done ");
+      row("D4 Done renders one finished preview of the crop", problemsOf(p));
+    }
+
+    // D5 Done mid-drag ends the drag: a move after it, with the button still down, changes
+    // nothing and plans nothing.
+    {
+      await openPhoto("W", "D5");
+      await enterCrop("D5");
+      await clickPreset("4:5");
+      await quiet();
+      const r = await rect("crop-box");
+      const [cx, cy] = [r.l + r.w / 2, r.t + r.h / 2];
+      await press(cx, cy);
+      await moveTo(cx - 30, cy);
+      await quiet();
+      await click("crop-done");
+      await waitFor(`window.__renders.preview === 2 && ${byId("busy")}.hidden`, "the preview after Done");
+      await sleep(300);
+      const before = await plans();
+      await moves(cx - 30, cy, 6, -10, 0);
+      await release(cx - 90, cy);
+      await sleep(700);
+      const p = [];
+      check(p, await readBox(), box(72, 0, 1339, 1071), "");
+      check(p, (await plans()) - before, 0, "plans after Done ");
+      check(p, await renders(), AFTER_BURST, "renders ");
+      row("D5 a move after Done mid-drag changes nothing", problemsOf(p));
+    }
+
+    // D6 the box stops at the photo's edge, and keeps following a pointer that has left it.
+    // The press is 14 CSS px inside the leading edge, and the first move takes the pointer
+    // past it before the box has moved: only pointer capture delivers that move.
+    {
+      await openPhoto("W", "D6");
+      await enterCrop("D6");
+      await clickPreset("4:5");
+      await quiet();
+      const r = await rect("crop-box");
+      const [x0, y0] = [r.r - 14, r.t + r.h / 2];
+      await press(x0, y0);
+      await moves(x0, y0, 45, 20, 0);
+      await release(x0 + 900, y0);
+      await quiet();
+      // 1600 - 1339 = 261.
+      row("D6 the box stops at the edge and follows a pointer that left it", expectEqual(await readBox(), box(261, 0, 1339, 1071)));
+    }
+
+    // D7 D1 at a device pixel ratio of 2: both sides of the ratio are CSS px, so the box is the same.
+    {
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 2, mobile: false });
+      const p = [];
+      try {
+        await openPhoto("W", "D7");
+        check(p, await read("window.devicePixelRatio"), 2, "devicePixelRatio ");
+        await sizeTo("800");
+        await enterCrop("D7");
+        await clickPreset("4:5");
+        await quiet();
+        check(p, await ratio(), W_RATIO, "ratio ");
+        const r = await rect("crop-box");
+        const [cx, cy] = [r.l + r.w / 2, r.t + r.h / 2];
+        await press(cx, cy);
+        await moves(cx, cy, 10, -6, 0);
+        await release(cx - 60, cy);
+        await quiet();
+        check(p, await readBox(), box(13, 0, 1339, 1071), "");
+      } finally {
+        await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+      }
+      row("D7 a drag at a device pixel ratio of 2", problemsOf(p));
+    }
+
+    // D8 a lost pointer capture ends the drag: later moves, with the button still down and the
+    // pointer over the box, change nothing.
+    {
+      await openPhoto("W", "D8");
+      await enterCrop("D8");
+      await clickPreset("4:5");
+      await quiet();
+      const r = await rect("crop-box");
+      const [cx, cy] = [r.l + r.w / 2, r.t + r.h / 2];
+      await press(cx, cy);
+      await moveTo(cx - 30, cy);
+      await quiet();
+      const p = [];
+      check(p, await read(`${byId("crop-box")}.hasPointerCapture(1)`), true, "captured ");
+      await read(`${byId("crop-box")}.releasePointerCapture(1)`);
+      await moves(cx - 30, cy, 6, -10, 0);
+      await release(cx - 90, cy);
+      await quiet();
+      check(p, await readBox(), box(72, 0, 1339, 1071), "");
+      check(p, await renders(), LOADED, "renders ");
+      row("D8 a lost pointer capture ends the drag", problemsOf(p));
+    }
+
+    // D9 Reset then Done: no crop, and the finished preview is the whole photo.
+    {
+      await openPhoto("W", "D9");
+      await sizeTo("800");
+      await enterCrop("D9");
+      await clickPreset("4:5");
+      await quiet();
+      await click("crop-reset");
+      await quiet();
+      const p = [];
+      // 1071 x 800 / 1600 = 535.5, rounded to 536.
+      check(p, await line(), "The whole photo, 1600 × 1071 · the copy will be 800 × 536", "line ");
+      await click("crop-done");
+      await waitFor(`window.__renders.preview === 3 && ${byId("busy")}.hidden`, "the preview after Done");
+      await sleep(400);
+      check(p, await read(`${byId("preview")}.naturalWidth + " × " + ${byId("preview")}.naturalHeight`), "800 × 536", "preview ");
+      row("D9 Reset then Done previews the whole photo", problemsOf(p));
+    }
+
+    // The pointer events the box receives, as type:pointerType, recorded by the check.
+    const RECORD_POINTERS = `(() => {
+      window.__pointers = [];
+      for (const t of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) {
+        ${byId("crop-box")}.addEventListener(t, (e) => window.__pointers.push(e.type + ":" + e.pointerType), true);
+      }
+    })()`;
+    const pointerKinds = async () => [...new Set(await read("window.__pointers"))].sort().join(" ");
+
+    // T1 a touch drag moves the box as a mouse drag does.
+    {
+      await openPhoto("W", "T1");
+      await enterCrop("T1");
+      await clickPreset("1:1");
+      await quiet();
+      await read(RECORD_POINTERS);
+      const r = await rect("crop-box");
+      const [cx, cy] = [r.l + r.w / 2, r.t + r.h / 2];
+      await touch("touchStart", [{ x: cx, y: cy, id: 1 }]);
+      for (let i = 1; i <= 10; i++) await touch("touchMove", [{ x: cx - 5 * i, y: cy, id: 1 }]);
+      await touch("touchEnd", []);
+      await quiet();
+      const p = [];
+      // 1:1 on W is 1071 x 1071 at x = (1600 - 1071) / 2 = 264.5, floored. -50 / 0.514990234375
+      // = -97.09, rounded to 97: 264 - 97 = 167.
+      check(p, await readBox(), box(167, 0, 1071, 1071), "");
+      check(p, await line(), "Crop 1071 × 1071 of 1600 × 1071 · the copy will be 1071 × 1071", "line ");
+      check(p, await pointerKinds(), "pointerdown:touch pointermove:touch pointerup:touch", "events ");
+      row("T1 a touch drag moves the box", problemsOf(p));
+    }
+
+    // T2 a cancelled touch keeps the box where the last move put it, and renders nothing.
+    {
+      await openPhoto("W", "T2");
+      await enterCrop("T2");
+      await clickPreset("1:1");
+      await quiet();
+      await read(RECORD_POINTERS);
+      const r = await rect("crop-box");
+      const [cx, cy] = [r.l + r.w / 2, r.t + r.h / 2];
+      await touch("touchStart", [{ x: cx, y: cy, id: 1 }]);
+      for (let i = 1; i <= 4; i++) await touch("touchMove", [{ x: cx - 5 * i, y: cy, id: 1 }]);
+      await touch("touchCancel", []);
+      await sleep(700);
+      const p = [];
+      // -20 / 0.514990234375 = -38.84, rounded to 39: 264 - 39 = 225.
+      check(p, await readBox(), box(225, 0, 1071, 1071), "");
+      check(p, (await read("window.__pointers")).includes("pointercancel:touch"), true, "pointercancel seen ");
+      check(p, await renders(), LOADED, "renders ");
+      row("T2 a cancelled touch keeps its last move", problemsOf(p));
+    }
+
+    // T3 a second pointer is ignored while one is dragging.
+    {
+      await openPhoto("W", "T3");
+      await enterCrop("T3");
+      await clickPreset("1:1");
+      await quiet();
+      const r = await rect("crop-box");
+      const [cx, cy] = [r.l + r.w / 2, r.t + r.h / 2];
+      await press(cx, cy);
+      const before = await plans();
+      await touch("touchStart", [{ x: cx, y: cy + 40, id: 1 }]);
+      for (let i = 1; i <= 10; i++) await touch("touchMove", [{ x: cx - 5 * i, y: cy + 40, id: 1 }]);
+      await touch("touchEnd", []);
+      await quiet();
+      const p = [];
+      check(p, await readBox(), box(264, 0, 1071, 1071), "");
+      check(p, (await plans()) - before, 0, "plans ");
+      await release(cx, cy);
+      row("T3 a second pointer is ignored", problemsOf(p));
+    }
+
+    // T4 the box takes touch from the browser: a vertical touch drag moves the box and does not
+    // scroll the page.
+    {
+      await openPhoto("W", "T4");
+      await enterCrop("T4");
+      await clickPreset("16:9");
+      await quiet();
+      await read(RECORD_POINTERS);
+      const p = [];
+      // 16:9 on W: 1600 x (2 x 1600 x 9 + 16) / 32 floored = 900, at y = (1071 - 900) / 2 = 85.5, floored.
+      check(p, await readBox(), box(0, 85, 1600, 900), "16:9 box ");
+      const r = await rect("crop-box");
+      const [cx, cy] = [r.l + r.w / 2, r.t + r.h / 2];
+      await touch("touchStart", [{ x: cx, y: cy, id: 1 }]);
+      for (let i = 1; i <= 10; i++) await touch("touchMove", [{ x: cx, y: cy - 5 * i, id: 1 }]);
+      await touch("touchEnd", []);
+      await quiet();
+      // -50 / 0.514990234375 = -97: 85 - 97 stops at 0.
+      check(p, await readBox(), box(0, 0, 1600, 900), "");
+      check(p, await read("window.scrollY"), 0, "scrollY ");
+      check(p, (await read("window.__pointers")).includes("pointercancel:touch"), false, "pointercancel seen ");
+      row("T4 a vertical touch drag moves the box, not the page", problemsOf(p));
+    }
+
+    // K1-K5: keys on the box and on its bottom-right corner. Each press is read from the box.
+    const focusBox = () => read(`${byId("crop-box")}.focus()`);
+    const focusCorner = () => read(`document.querySelector('#crop-box [data-handle="se"]').focus()`);
+
+    // K1 an arrow moves the box by 1 photo pixel, each way.
+    {
+      await openPhoto("W", "K1");
+      await enterCrop("K1");
+      await clickPreset("4:5");
+      await quiet();
+      await focusBox();
+      const p = [];
+      await key("ArrowLeft");
+      await quiet();
+      check(p, await readBox(), box(129, 0, 1339, 1071), "Left ");
+      check(p, await line(), "Crop 1339 × 1071 of 1600 × 1071 · the copy will be 1339 × 1071", "line ");
+      await key("ArrowRight");
+      await key("ArrowRight");
+      await quiet();
+      check(p, await readBox(), box(131, 0, 1339, 1071), "Right twice ");
+      row("K1 an arrow moves the box 1 pixel", problemsOf(p));
+    }
+
+    // K2 Shift and an arrow moves it 10, each way.
+    {
+      await openPhoto("W", "K2");
+      await enterCrop("K2");
+      await clickPreset("4:5");
+      await quiet();
+      await focusBox();
+      const p = [];
+      await key("ArrowLeft", SHIFT);
+      await quiet();
+      check(p, await readBox(), box(120, 0, 1339, 1071), "Shift+Left ");
+      await key("ArrowRight", SHIFT);
+      await key("ArrowRight", SHIFT);
+      await quiet();
+      check(p, await readBox(), box(140, 0, 1339, 1071), "Shift+Right twice ");
+      row("K2 Shift and an arrow moves the box 10 pixels", problemsOf(p));
+    }
+
+    // K3 arrows on the focused bottom-right corner resize the box, by 1 and by 10, each way.
+    {
+      await openPhoto("W", "K3");
+      await enterCrop("K3");
+      await clickPreset("4:5");
+      await quiet();
+      await focusCorner();
+      const p = [];
+      await key("ArrowLeft");
+      await key("ArrowUp");
+      await quiet();
+      check(p, await readBox(), box(130, 0, 1338, 1070), "Left, Up ");
+      await key("ArrowLeft", SHIFT);
+      await key("ArrowUp", SHIFT);
+      await quiet();
+      check(p, await readBox(), box(130, 0, 1328, 1060), "Shift+Left, Shift+Up ");
+      await key("ArrowRight", SHIFT);
+      await key("ArrowDown");
+      await quiet();
+      check(p, await readBox(), box(130, 0, 1338, 1061), "Shift+Right, Down ");
+      check(p, await line(), "Crop 1338 × 1061 of 1600 × 1071 · the copy will be 1338 × 1061", "line ");
+      row("K3 arrows on the corner resize the box", problemsOf(p));
+    }
+
+    // K4 a key with nothing to move sends no plan and leaves the line.
+    {
+      await openPhoto("W", "K4");
+      await enterCrop("K4");
+      await focusBox();
+      const before = await plans();
+      for (const k of ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"]) await key(k);
+      await focusCorner();
+      for (const k of ["ArrowRight", "ArrowDown"]) await key(k, SHIFT);
+      await quiet();
+      const p = [];
+      check(p, (await plans()) - before, 0, "plans ");
+      check(p, await line(), "The whole photo, 1600 × 1071 · the copy will be 1600 × 1071", "line ");
+      check(p, await readBox(), box(0, 0, 1600, 1071), "");
+      row("K4 a key with nothing to move plans nothing", problemsOf(p));
+    }
+
+    // K5 Alt or Ctrl with an arrow is the browser's: the box does not move, and the key's default
+    // is not prevented.
+    {
+      await openPhoto("W", "K5");
+      await enterCrop("K5");
+      await clickPreset("4:5");
+      await quiet();
+      await focusBox();
+      await read(`(() => { window.__prevented = []; window.addEventListener("keydown", (e) => window.__prevented.push(e.defaultPrevented)); })()`);
+      await key("ArrowLeft", ALT);
+      await key("ArrowLeft", CTRL);
+      await key("ArrowLeft");
+      await quiet();
+      const p = [];
+      check(p, JSON.stringify(await read("window.__prevented")), "[false,false,true]", "defaultPrevented ");
+      check(p, await readBox(), box(129, 0, 1339, 1071), "after Alt+Left, Ctrl+Left, Left ");
+      row("K5 Alt or Ctrl with an arrow is left to the browser", problemsOf(p));
+    }
+
+    // O1-O4: a preset follows the photo's orientation. Each photo takes a preset written landscape
+    // (3:2), Swap, then one written portrait (4:5) and 1:1.
+    async function orientationRow(which, name, steps) {
+      await openPhoto(which, name);
+      await enterCrop(name);
+      const p = [];
+      check(p, await read(`${byId("crop-base")}.naturalWidth + " × " + ${byId("crop-base")}.naturalHeight`), PHOTOS[which].size, "base ");
+      for (const [act, wantBox, wantLine] of steps) {
+        if (act === "Swap") await click("crop-swap");
+        else await clickPreset(act);
+        await quiet();
+        check(p, await readBox(), wantBox, `${act}: `);
+        check(p, await line(), wantLine, `${act}: line `);
+      }
+      row(name, problemsOf(p));
+    }
+    // A portrait 1071 x 1600: 3:2 follows to 2:3, (2 x 1600 x 2 + 3) / 6 floored = 1067 wide at
+    // x 2; Swap is 3:2 as shown, 1071 x 714 at y (1600 - 714) / 2 = 443; 4:5 is 1071 x 1339 at
+    // y 130; 1:1 is 1071 x 1071 at y 264.
+    const portrait = (of) => [
+      ["3:2", box(2, 0, 1067, 1600), `Crop 2:3, 1067 × 1600 of ${of} · the copy will be 1067 × 1600`],
+      ["Swap", box(0, 443, 1071, 714), `Crop 3:2, 1071 × 714 of ${of} · the copy will be 1071 × 714`],
+      ["4:5", box(0, 130, 1071, 1339), `Crop 4:5, 1071 × 1339 of ${of} · the copy will be 1071 × 1339`],
+      ["1:1", box(0, 264, 1071, 1071), `Crop 1:1, 1071 × 1071 of ${of} · the copy will be 1071 × 1071`],
+    ];
+    await orientationRow("R", "O1 presets follow R's upright orientation", portrait("1071 × 1600"));
+    await orientationRow("P", "O2 presets follow P's orientation", portrait("1071 × 1600"));
+    // A square 1071: a preset keeps the order it is written in. 3:2 is 1071 x 714 at y 178, Swap
+    // 714 x 1071 at x 178, 4:5 is (2 x 1071 x 4 + 5) / 10 floored = 857 x 1071 at x 107.
+    await orientationRow("S", "O3 presets on the square S keep their written order", [
+      ["3:2", box(0, 178, 1071, 714), "Crop 3:2, 1071 × 714 of 1071 × 1071 · the copy will be 1071 × 714"],
+      ["Swap", box(178, 0, 714, 1071), "Crop 2:3, 714 × 1071 of 1071 × 1071 · the copy will be 714 × 1071"],
+      ["4:5", box(107, 0, 857, 1071), "Crop 4:5, 857 × 1071 of 1071 × 1071 · the copy will be 857 × 1071"],
+      ["1:1", box(0, 0, 1071, 1071), "Crop 1:1, 1071 × 1071 of 1071 × 1071 · the copy will be 1071 × 1071"],
+    ]);
+    // Landscape W 1600 x 1071: 3:2 is 1600 x 1067 at y 2; Swap is 2:3, 714 x 1071 at x 443; 4:5
+    // follows to 5:4, 1339 x 1071 at x 130.
+    await orientationRow("W", "O4 presets follow W's orientation", [
+      ["3:2", box(0, 2, 1600, 1067), "Crop 3:2, 1600 × 1067 of 1600 × 1071 · the copy will be 1600 × 1067"],
+      ["Swap", box(443, 0, 714, 1071), "Crop 2:3, 714 × 1071 of 1600 × 1071 · the copy will be 714 × 1071"],
+      ["4:5", box(130, 0, 1339, 1071), "Crop 5:4, 1339 × 1071 of 1600 × 1071 · the copy will be 1339 × 1071"],
+      ["1:1", box(264, 0, 1071, 1071), "Crop 1:1, 1071 × 1071 of 1600 × 1071 · the copy will be 1071 × 1071"],
+    ]);
+
+    // E1 the corner handle is reachable on the photo's own corner: a press 2 CSS px inside it
+    // resizes the box.
+    {
+      await openPhoto("W", "E1");
+      await enterCrop("E1");
+      const r = await rect("crop-box");
+      const [x0, y0] = [r.r - 2, r.b - 2];
+      const p = [];
+      check(p, await read(`document.elementFromPoint(${x0}, ${y0})?.dataset?.handle ?? document.elementFromPoint(${x0}, ${y0})?.tagName`), "se", "under the press ");
+      await press(x0, y0);
+      await moves(x0, y0, 10, -5, -5);
+      await release(x0 - 50, y0 - 50);
+      await quiet();
+      // -50 / 0.514990234375 = -97.09, rounded to 97 each way: 1503 x 974.
+      check(p, await readBox(), box(0, 0, 1503, 974), "");
+      row("E1 the corner handle works on the photo's corner", problemsOf(p));
+    }
+
+    // E2 on the thin T (27 CSS px wide) the handles shrink with the box: its middle still moves it,
+    // and its corners still resize it.
+    {
+      await openPhoto("T", "E2");
+      await enterCrop("E2");
+      const p = [];
+      check(p, await ratio(), TALL_RATIO, "ratio ");
+      const handle = (h) =>
+        read(`(() => { const r = document.querySelector('#crop-box [data-handle="${h}"]').getBoundingClientRect(); return Math.round(r.width * 100) / 100 + " × " + Math.round(r.height * 100) / 100; })()`);
+      // 64 x 0.421875 = 27 CSS px wide, 675 tall: a corner is min(24, 33% of 27 = 8.91) wide and
+      // 24 tall; a side handle is min(12, 17% of 27 = 4.59) wide, which Chrome lays out in 1/64 px
+      // as 4.578125; it runs from 24 below the top to 24 above the bottom, 675 - 48 = 627.
+      check(p, await handle("nw"), "8.91 × 24", "corner ");
+      check(p, await handle("w"), "4.58 × 627", "west side ");
+      const r = await rect("crop-box");
+      check(p, await read(`document.elementFromPoint(${r.l + r.w / 2}, ${r.t + r.h / 2}).id`), "crop-box", "under the middle ");
+      await press(r.l + 4, r.t + 4);
+      await moves(r.l + 4, r.t + 4, 10, 0, 10);
+      await release(r.l + 4, r.t + 104);
+      await quiet();
+      // 100 / 0.421875 = 237.04, rounded to 237: the top edge moves down 237.
+      check(p, await readBox(), box(0, 237, 64, 1363), "nw corner ");
+      const m = await rect("crop-box");
+      const [mx, my] = [m.l + m.w / 2, m.t + m.h / 2];
+      await press(mx, my);
+      await moves(mx, my, 5, 0, -10);
+      await release(mx, my - 50);
+      await quiet();
+      // -50 / 0.421875 = -118.52, rounded to 119: 237 - 119 = 118.
+      check(p, await readBox(), box(0, 118, 64, 1363), "move ");
+      const s = await rect("crop-box");
+      await press(s.r - 3, s.b - 4);
+      await moves(s.r - 3, s.b - 4, 5, 0, -10);
+      await release(s.r - 3, s.b - 54);
+      await quiet();
+      // The bottom edge moves up 119: 1363 - 119 = 1244.
+      check(p, await readBox(), box(0, 118, 64, 1244), "se corner ");
+      check(p, await line(), "Crop 64 × 1244 of 64 × 1600 · the copy will be 64 × 1244", "line ");
+      row("E2 on a thin box the middle moves it and the corners resize it", problemsOf(p));
+    }
+
+    // NF1 a box where no watermark size fits, during a drag: blocked, then fits, then blocked again;
+    // Done then shows the published photo with the reason and renders nothing.
+    {
+      await openPhoto("T", "NF1");
+      await blockT("NF1");
+      await enterCrop("NF1");
+      const p = [];
+      check(p, await fitLine(), "BLOCKED | The whole photo, 64 × 1600 · the copy will be 16 × 400", "on entry: ");
+      check(p, await read(`${byId("make")}.disabled && ${byId("wm-capped")}.hidden`), true, "Make disabled, no made-smaller note: ");
+      const r = await rect("crop-box");
+      const [x0, y0] = [r.l + 4, r.t + 4];
+      await press(x0, y0);
+      await moves(x0, y0, 10, 0, 10);
+      await quiet();
+      // 237 down: 64 x 1363 is 400 x 64 / 1363 = 18.78, rounded to 19 wide at 400.
+      check(p, await fitLine(), "fits | Crop 64 × 1363 of 64 × 1600 · the copy will be 19 × 400", "step 1: ");
+      await moveTo(x0, y0);
+      await quiet();
+      check(p, await fitLine(), "BLOCKED | Crop 64 × 1600 of 64 × 1600 · the copy will be 16 × 400", "step 2: ");
+      await release(x0, y0);
+      await click("crop-done");
+      await sleep(700);
+      const after = await read(
+        `({ blocked: !${byId("make-blocked")}.hidden, disabled: ${byId("make")}.disabled, path: new URL(${byId("preview")}.src).pathname })`,
+      );
+      check(p, JSON.stringify(after), JSON.stringify({ blocked: true, disabled: true, path: PUBLISHED_T }), "after Done ");
+      check(p, await renders(), LOADED, "renders ");
+      row("NF1 a box where no size fits blocks live, and Done shows the published photo", problemsOf(p));
+    }
+
+    // A1 the ARIA state: Crop, the box, the corner, the presets, Swap, the status and the tab order.
+    {
+      await openPhoto("W", "A1");
+      const p = [];
+      const pressed = () =>
+        read(`[...document.querySelectorAll("#crop-controls .preset")].filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent).join(",")`);
+      const swapOff = () => read(`${byId("crop-swap")}.disabled`);
+      check(p, await read(`${byId("crop")}.getAttribute("aria-pressed")`), "false", "Crop before ");
+      await enterCrop("A1");
+      check(p, await read(`${byId("crop")}.getAttribute("aria-pressed")`), "true", "Crop in crop mode ");
+      check(p, await focused(), "crop-box", "focus on entry ");
+      // The preview is out of the layout and the accessibility tree, not just squeezed to no width
+      // beside the box: its alt is the caption, which would otherwise be read twice.
+      check(p, await read(`getComputedStyle(${byId("preview")}).display`), "none", "the preview's display in crop mode ");
+      const attrs = await read(`(() => {
+        const b = ${byId("crop-box")};
+        const a = (e, n) => e.getAttribute(n);
+        const hs = [...b.querySelectorAll(".handle")];
+        const se = b.querySelector('[data-handle="se"]');
+        return [a(b, "role"), a(b, "aria-roledescription"), a(b, "aria-label"), a(b, "aria-describedby"), a(b, "tabindex"),
+          a(se, "tabindex"), a(se, "aria-label"), a(se, "aria-describedby"),
+          hs.filter((h) => h !== se && (h.hasAttribute("tabindex") || h.hasAttribute("role"))).length, hs.length,
+          a(${byId("crop-base")}, "alt"), a(${byId("crop-status")}, "role"),
+          ${byId("crop-help")}.textContent.replace(/\\s+/g, " ").trim()].join(" | ");
+      })()`);
+      check(
+        p,
+        attrs,
+        "group | crop box | Crop box | crop-help | 0 | 0 | Bottom-right corner | crop-help | 0 | 8 |  | status | " +
+          "Arrow keys move the box, Shift for 10 pixels. Arrow keys on its bottom-right corner resize it.",
+        "attributes ",
+      );
+      check(p, `${await pressed()}|${await swapOff()}`, "|true", "no crop: pressed, Swap disabled ");
+      await clickPreset("3:2");
+      await quiet();
+      check(p, `${await pressed()}|${await swapOff()}`, "3:2|false", "3:2: ");
+      await focusBox();
+      await key("ArrowUp");
+      await sleep(450);
+      check(p, `${await pressed()}|${await swapOff()}`, "|true", "after a key: ");
+      check(p, await readBox(), box(0, 1, 1600, 1067), "after Up ");
+      check(p, await read(`${byId("crop-status")}.textContent`), "Crop 1600 × 1067 of 1600 × 1071 · the copy will be 1600 × 1067", "status after the key settles ");
+      await clickPreset("1:1");
+      await quiet();
+      check(p, `${await pressed()}|${await swapOff()}`, "1:1|true", "1:1: ");
+      await click("crop-reset");
+      await quiet();
+      check(p, `${await pressed()}|${await swapOff()}`, "|true", "Reset: ");
+      await focusBox();
+      const order = [];
+      for (let i = 0; i < 8; i++) {
+        await key("Tab");
+        order.push(await focused());
+      }
+      check(p, order.join(" "), "se crop 1:1 4:5 3:2 16:9 crop-reset crop-done", "Tab order ");
+      await key("Tab");
+      check(p, await focused(), "size", "Tab after Done ");
+      await click("crop-done");
+      check(p, await read(`${byId("crop")}.getAttribute("aria-pressed")`), "false", "Crop after Done ");
+      row("A1 the ARIA state of the crop controls", problemsOf(p));
+    }
+
+    // A2 #make-blocked (a status region) changes only when the fit does: once for a drag that
+    // crosses from blocked to fits.
+    {
+      await openPhoto("T", "A2");
+      await blockT("A2");
+      await enterCrop("A2");
+      await read(`(() => { window.__blockedChanges = 0; new MutationObserver((rs) => (window.__blockedChanges += rs.length)).observe(${byId("make-blocked")}, { attributes: true, childList: true, subtree: true, characterData: true }); })()`);
+      const r = await rect("crop-box");
+      const [x0, y0] = [r.l + 4, r.t + 4];
+      await press(x0, y0);
+      // 15 moves of 10 CSS px: blocked at first, fits from 64 x 1363 (the 10th), and fits for five more.
+      const fits = [];
+      for (let i = 1; i <= 15; i++) {
+        await moveTo(x0, y0 + 10 * i);
+        await quiet();
+        fits.push((await fitLine()).split(" |")[0] === "fits" ? "F" : "B");
+      }
+      await release(x0, y0 + 150);
+      await quiet();
+      const p = [];
+      // 150 / 0.421875 = 355.56, rounded to 356: 64 x 1244, 400 x 64 / 1244 = 20.58, so 21 wide.
+      check(p, await fitLine(), "fits | Crop 64 × 1244 of 64 × 1600 · the copy will be 21 × 400", "");
+      check(p, fits.join(""), "BBBBBBBBBFFFFFF", "fit per move ");
+      check(p, await read("window.__blockedChanges"), 1, "changes to #make-blocked over the drag ");
+      row("A2 the blocked message changes only when the fit does", problemsOf(p));
+    }
+
+    // C1 Crop is disabled while a copy is being made, and comes back after it.
+    {
+      await openPhoto("W", "C1");
+      await read(setControl("format", "avif"));
+      await afterPost(
+        "make",
+        50,
+        `window.__c1 = ${byId("crop")}.disabled; ${byId("crop")}.click(); window.__c1view = ${byId("crop-view")}.hidden;`,
+      );
+      await read(CLICK_MAKE);
+      await settle("the AVIF copy to end on W", 1);
+      const p = [];
+      check(p, await read("window.__c1"), true, "Crop disabled at +50 ms: ");
+      check(p, await read("window.__c1view"), true, "crop view hidden after a click at +50 ms: ");
+      check(p, await read(`${byId("crop")}.disabled`), false, "Crop disabled after the copy: ");
+      check(p, await read(`${byId("result")}.hidden`), false, "result hidden: ");
+      row("C1 Crop is disabled while a copy is made", problemsOf(p));
+    }
+
+    // C2 a preview scheduled just before Crop does not render in crop mode.
+    {
+      await openPhoto("W", "C2");
+      await read(`(() => { ${setControl("size", "800")}; setTimeout(() => ${byId("crop")}.click(), 20); })()`);
+      await sleep(700);
+      const p = [];
+      check(p, await renders(), LOADED, "renders in crop mode ");
+      await click("crop-done");
+      await waitFor(`window.__renders.preview === 2 && ${byId("busy")}.hidden`, "the preview after Done");
+      row("C2 a preview scheduled before Crop does not render in crop mode", problemsOf(p));
+    }
+
+    // C3 Make is disabled in crop mode, and a click on it there makes nothing even if the
+    // button lags; after Done it comes back.
+    {
+      await openPhoto("W", "C3");
+      await enterCrop("C3");
+      const p = [];
+      check(p, await read(`${byId("make")}.disabled`), true, "in crop mode disabled=");
+      await read(`(() => { ${byId("make")}.disabled = false; ${byId("make")}.click(); })()`);
+      await sleep(1000);
+      check(p, await renders(), LOADED, "a click in crop mode: renders ");
+      check(p, await read(`${byId("result")}.hidden && ${byId("error")}.hidden && !${byId("crop-view")}.hidden`), true, "a click in crop mode: result hidden, no error, still cropping: ");
+      await click("crop-done");
+      await sleep(100);
+      check(p, await read(`${byId("make")}.disabled`), false, "after Done disabled=");
+      row("C3 Make is disabled in crop mode", problemsOf(p));
+    }
+
+    // C4 control: Make pressed straight after Done copies the crop on screen, and shows it.
+    {
+      await openPhoto("W", "C4");
+      await read(setControl("format", "png"));
+      await enterCrop("C4");
+      await clickPreset("4:5");
+      await quiet();
+      await read(`(() => { ${byId("crop-done")}.click(); ${CLICK_MAKE}; })()`);
+      await settle("the PNG copy after Done", 1);
+      row("C4 a copy made straight after Done is the crop's", await shown("1339 × 1071 · PNG", '{"load":1,"preview":2,"make":1}'));
+    }
+
+    // C5 a form change in crop mode updates the line, with one plan and no render.
+    {
+      await openPhoto("W", "C5");
+      await enterCrop("C5");
+      await clickPreset("4:5");
+      await quiet();
+      const before = await plans();
+      await read(setControl("size", "800"));
+      await quiet();
+      const p = [];
+      check(p, await line(), "Crop 5:4, 1339 × 1071 of 1600 × 1071 · the copy will be 800 × 640", "line ");
+      check(p, (await plans()) - before, 1, "plans ");
+      await sleep(600);
+      check(p, await renders(), LOADED, "renders ");
+      row("C5 a form change in crop mode updates only the line", problemsOf(p));
+    }
+
+    // C6 Enter in a text field submits nothing in crop mode (Make, the form's default button, is
+    // disabled); out of crop mode the same Enter makes a copy.
+    {
+      await openPhoto("W", "C6");
+      await read(setControl("format", "png"));
+      await sizeTo("400");
+      await read(`(() => { window.__submits = 0; ${byId("controls")}.addEventListener("submit", () => window.__submits++, true); })()`);
+      await enterCrop("C6");
+      await read(`${byId("wm-text")}.focus()`);
+      await key("Enter");
+      await sleep(700);
+      const p = [];
+      check(p, `${await read("window.__submits")} ${await renders()}`, `0 ${AFTER_BURST}`, "in crop mode: submits, renders ");
+      await click("crop-done");
+      await waitFor(`window.__renders.preview === 3 && ${byId("busy")}.hidden && !${byId("make")}.disabled`, "the preview after Done");
+      await read(`${byId("wm-text")}.focus()`);
+      await key("Enter");
+      await settle("the PNG copy from Enter", 1);
+      check(p, await read("window.__submits"), 1, "out of crop mode: submits ");
+      const o = await readShown();
+      check(p, o.result?.startsWith("400 × 268 · PNG") ?? false, true, `out of crop mode: the result ${q(o.result)} starts 400 × 268 · PNG: `);
+      row("C6 Enter in a text field submits nothing in crop mode", problemsOf(p));
+    }
+
+    // C7 a preview whose plan is in flight when Crop is pressed renders nothing in crop mode.
+    {
+      await openPhoto("W", "C7");
+      // On the preview's own plan: post it, then press Crop in the same task, so its reply lands
+      // in crop mode.
+      await read(`(() => {
+        const inner = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (m, ...rest) {
+          if (!m || m.type !== "plan") return inner.call(this, m, ...rest);
+          Worker.prototype.postMessage = inner;
+          const out = inner.call(this, m, ...rest);
+          ${byId("crop")}.click();
+          return out;
+        };
+      })()`);
+      await read(setControl("size", "800"));
+      await sleep(1000);
+      const p = [];
+      check(p, await read(`!${byId("crop-view")}.hidden`), true, "in crop mode: ");
+      check(p, await renders(), LOADED, "renders ");
+      check(p, await read(`${byId("busy")}.hidden`), true, "busy hidden: ");
+      row("C7 a preview in flight at Crop renders nothing", problemsOf(p));
+    }
+
+    // H22 and H23: Make's own plan is for a form that changed while it was in flight. T at 400 with
+    // the watermark centred fits; bottom right does not. In one tick the position goes to bottom
+    // right and Make is clicked; as Make's plan is posted, the form changes again. The plan's block
+    // is never drawn, and the stale-copy note shows.
+    async function stalePlanRow(name, change, wantRenders, blockAfterMs) {
+      await openPhoto("T", name);
+      await blockT(name);
+      await read(setControl("wm-gravity", "center"));
+      await waitFor(`${byId("make-blocked")}.hidden && !${byId("make")}.disabled && ${byId("busy")}.hidden && window.__renders.preview === 2`, `the centred mark on ${name}`);
+      await sleep(300);
+      await read(`(() => {
+        const el = ${byId("make-blocked")};
+        window.__blockShown = [];
+        new MutationObserver(() => { if (!el.hidden) window.__blockShown.push(Math.round(performance.now() - window.__clickAt)); }).observe(el, { attributes: true });
+        const inner = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (m, ...rest) {
+          if (!m || m.type !== "plan") return inner.call(this, m, ...rest);
+          Worker.prototype.postMessage = inner;
+          const out = inner.call(this, m, ...rest);
+          ${change};
+          return out;
+        };
+      })()`);
+      await read(`(() => { window.__clickAt = performance.now(); ${setControl("wm-gravity", "southeast")}; ${CLICK_MAKE}; })()`);
+      await sleep(1500);
+      const p = [];
+      const o = await readShown();
+      check(p, o.note, `note: ${STALE_COPY}`, "the note is ");
+      check(p, await renders(), wantRenders, "renders ");
+      const early = (await read("window.__blockShown")).filter((t) => t < blockAfterMs);
+      if (early.length) p.push(`the block was shown at +${early.join(", +")} ms`);
+      row(name, problemsOf(p));
+    }
+    await stalePlanRow("H22 a stale plan's block is never shown", setControl("wm-gravity", "center"), '{"load":1,"preview":3,"make":0}', Infinity);
+    // A format change schedules no preview: the block the debounced preview draws for bottom right
+    // (correct for the form on screen) is at about +200 ms; Make's own plan lands within a few ms.
+    await stalePlanRow("H23 a stale plan's block is not drawn after a format change", setControl("format", "png"), '{"load":1,"preview":2,"make":0}', 150);
 
     // H8 nothing threw on the page.
     row("H8 no page errors", exceptions.length === 0 ? null : exceptions.join(" | "));
