@@ -687,6 +687,81 @@ async function run(args, chromePath) {
       problem,
     );
 
+    // ── SPEC-168 CI probe (DO NOT MERGE): H14's scenario PROBE_N times, logging its time split ──
+    {
+      const VARIANTS = [
+        { N: 10, WHICH: "W", SIZE: "400", HOLD: "" },
+        { N: 10, WHICH: "T", SIZE: "400", HOLD: "" },
+        { N: 5, WHICH: "W", SIZE: "100", HOLD: "", ADDOPT: true },
+        { N: 5, WHICH: "W", SIZE: "400", HOLD: "timer" },
+      ];
+      const FMT = "png", SIZE2 = "800";
+      const LOG = `(() => {
+        window.__posts = []; window.__reply = null;
+        const inner = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (m, ...rest) {
+          if (m && m.type) window.__posts.push({ type: m.type, at: performance.now() });
+          if (m && m.type === "make") {
+            const id = m.id;
+            this.addEventListener("message", (e) => { if (e.data && e.data.id === id) window.__reply = { at: performance.now(), ms: e.data.ms }; });
+          }
+          return inner.call(this, m, ...rest);
+        };
+      })()`;
+      // (c1) hold the debounced preview's posts (plan, preview) until the make reply has landed.
+      const HOLD_POSTS = `(() => {
+        const inner = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (m, ...rest) {
+          if (m && (m.type === "plan" || m.type === "preview") && window.__hookAt && !window.__reply) {
+            const w = this; const t = setInterval(() => { if (window.__reply) { clearInterval(t); inner.call(w, m, ...rest); } }, 1); return;
+          }
+          return inner.call(this, m, ...rest);
+        };
+      })()`;
+      // (c2) hold the page's 200 ms debounce timer: its callback runs only once the make reply has landed.
+      const HOLD_TIMER = `(() => {
+        const st = window.setTimeout;
+        window.setTimeout = function (fn, ms, ...a) {
+          if (ms === 200 && typeof fn === "function" && window.__hookAt && !window.__reply) {
+            return st.call(window, function held() { if (window.__reply) fn(...a); else st.call(window, held, 1); }, ms);
+          }
+          return st.call(window, fn, ms, ...a);
+        };
+      })()`;
+      for (const { N, WHICH, SIZE, HOLD, ADDOPT } of VARIANTS) {
+      console.log(`PROBE photo=${WHICH} format=${FMT} size=${SIZE}->${SIZE2} hold=${HOLD || "none"} n=${N}`);
+      for (let i = 1; i <= N; i++) {
+        await open(photoPath(WHICH));
+        await waitForFirstPreview(`probe ${i}`);
+        await read(setControl("format", FMT));
+        if (ADDOPT) await read(`${byId("size")}.append(new Option("100px", "100"))`);
+        await read(setControl("size", SIZE));
+        await waitFor(`window.__renders.preview === 2 && ${byId("busy")}.hidden && !${byId("make")}.disabled`, `probe ${i} preview`);
+        await read(LOG);
+        if (HOLD === "posts") await read(HOLD_POSTS);
+        if (HOLD === "timer") await read(HOLD_TIMER);
+        await read(WATCH);
+        await afterPost("make", 0, setControl("size", SIZE2));
+        await read(CLICK_MAKE);
+        await settle(`probe ${i} copy`, 1);
+        const problem = await dropped('{"load":1,"preview":3,"make":1}');
+        const d = await read(`({ hookAt: window.__hookAt, reply: window.__reply, posts: window.__posts, states: window.__states })`);
+        const back = d.states.find((x) => x.at > d.hookAt && x.state === "idle+enabled");
+        const plan = d.posts.find((x) => x.at > d.hookAt && x.type === "plan");
+        const prev = d.posts.find((x) => x.at > d.hookAt && x.type === "preview");
+        const r = (x) => (x == null ? "?" : Math.round(x));
+        const took = back ? back.at - d.hookAt : null;
+        const rt = d.reply ? d.reply.at - d.hookAt : null;
+        console.log(
+          `PROBE H14 #${i} took=${r(took)} r.ms=${d.reply?.ms ?? "?"} reply@${r(rt)} roundtrip-minus-encode=${r(rt - (d.reply?.ms ?? NaN))} ` +
+            `main-after-reply=${r(back && d.reply ? back.at - d.reply.at : null)} debounced-plan@${r(plan ? plan.at - d.hookAt : null)} ` +
+            `preview@${r(prev ? prev.at - d.hookAt : null)} order-margin=${r(plan && d.reply ? plan.at - d.reply.at : null)} ` +
+            `row=${problem === null ? "dropped-ok" : "RED: " + problem}`,
+        );
+      }
+      }
+    }
+
     // H20 a format change schedules no preview, so only the form's own `input` can mark the copy stale.
     await openW("H20");
     await afterPost("make", 20, setControl("format", "png"));
