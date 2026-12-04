@@ -7,7 +7,7 @@
 task:
   id: SPEC-168
   type: bug                        # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: S                    # S | M | L  (L means split it)
@@ -73,19 +73,45 @@ cost:
       date: 2026-12-04
       model: claude-sonnet-5-5
       interface: claude-code
-      tokens_total: 3807259
+      tokens_total: 4514253
       tokens_breakdown:
-        input: 80
-        cache_creation: 92300
-        cache_read: 3699292
-        output: 15587
-      estimated_usd: 1.69
+        input: 92
+        cache_creation: 95171
+        cache_read: 4399480
+        output: 19510
+      estimated_usd: 1.97
       rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
-      note: "Measured at the last turn after the code push and CI read (head dee926af), from the session JSONL found by content, deduped by message.id (max output_tokens); 40 messages, all claude-sonnet-5-5, no subagents. Excludes this cost commit's own turns."
+      note: "Measured at the last turn after the code push and CI read (head dee926af), from the session JSONL found by content, deduped by message.id (max output_tokens); 40 messages, all claude-sonnet-5-5, no subagents. Excludes this cost commit's own turns. Re-measured at ship over the whole transcript (46 messages): the first entry (3,807,259 / $1.69) was taken before the build's own cost commit; the build's last-turn report was $1.86 / 4,276,182."
+    - cycle: verify
+      date: 2026-12-04
+      model: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 3921429
+      tokens_breakdown:
+        input: 70
+        cache_creation: 116235
+        cache_read: 3776098
+        output: 29026
+      estimated_usd: 3.34
+      rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured at ship over the whole transcript (found by content, `SPEC-168 — VERIFY prompt`), deduped by message.id (max output_tokens); 35 messages, all claude-opus-5-5, no subagents. Verify's own last-turn report was $3.15 / 3,777,856."
+    - cycle: ship
+      date: 2026-12-04
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 1381697
+      tokens_breakdown:
+        input: 36
+        cache_creation: 64669
+        cache_read: 1310631
+        output: 6361
+      estimated_usd: 0.73
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured before the ship push (18 messages); ship re-measures after its last push and updates this entry if it moved."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 26488980
+    estimated_usd: 18.46
+    session_count: 5
 ---
 
 # SPEC-168: Make H14 hold on CI
@@ -378,7 +404,7 @@ preview` — with:
 ```
 
 Nothing else in the file changes: `WATCH` stays (H12/H15 and H19 use it), `afterPost` stays, and the header
-comment already names `afterPost` and `WATCH` generically. The whole diff against `main` is two hunks, 50 lines added and
+comment already names `afterPost` and `WATCH` generically. The whole diff against `main` is two hunks, 52 lines added (39 in the helper's hunk, 13 in H14's) (corrected at ship) and
 16 removed: the 39-line helper, and H14's comment and block rewritten in place.
 
 ### Frame claims, re-driven
@@ -415,9 +441,10 @@ comment already names `afterPost` and `WATCH` generically. The whole diff agains
 - **No plan after the make** (the size change removed from `afterPost`, so nothing schedules a preview): HP,
   driven, red.
 - **The wrong plan chosen** (Make's own): HW, driven, red.
-- **No make posted / no reply logged**: not driven, and unreachable as a row message: `settle` waits for
-  `__renders.make === 1` and the button reading "Make the copy" (which follows the reply), so either case stops
-  the run there with `timed out waiting for the PNG copy to end on T` before the guard is read.
+- **No make posted / no reply logged** (corrected at ship): No reply logged: reachable when the listener is
+  attached after the make (verify's HA: `the copy's reply never came back`); on the real row it can't happen,
+  because the listener is attached on Make's own plan, which `makeCopy` always posts before the make. No make
+  posted: not driven.
 - **Reply and plan at the same instant**: counted as late (`>=`). Not driven; the clock is sub-millisecond, and a
   tie would read as a red naming both times, not as a false green.
 - **Between steps:** `ORDER` is installed after the preview at 400 px is idle, so the first post it logs is
@@ -465,6 +492,11 @@ checked with `cmp` and a byte count (shown) before the run was read.
   differs). Not a red: a measurement. 10 runs in the loop probe: margin 97–100 ms, make 102–104 ms, against T's
   182–189 ms and 12–20 ms. On CI (job 145164803330) W's margin was −1 to 8 ms against T's 172–178 ms. W loses about
   85 ms of margin on the Mac and about 170 ms on CI.
+- **HF, the last plan after the make instead of the first** (`posts.slice(i + 1).find(` →
+  `posts.slice(i + 1).findLast(`): green, 58 rows, H14 187/14 ms. Equivalent on this row: exactly one plan
+  follows the make. (added at ship, driven by verify)
+- **HA, the listener added on the first post after the make**: red, H14 only, `the copy's reply never came
+  back`. (added at ship, driven by verify)
 
 ### The whole page check
 
@@ -596,7 +628,7 @@ origin/main...<branch>` on each). The build re-runs both at its Step 0.
 
 - **Paste, don't retype.** The two code blocks under "The change, exactly as the build pastes it" are cut from
   the file the design ran. Insert the helper before `const watched = ...`; replace H14's block in place. Then
-  `diff` against `main` should show two hunks, 50 lines added and 16 removed.
+  `diff` against `main` should show two hunks, 52 lines added (39 in the helper's hunk, 13 in H14's) (corrected at ship) and 16 removed.
 - **Order of the build's evidence:** paste; run the real check (AC1); then the three reds of Failing Tests and the
   controls of AC5 and AC6 on scratch copies; then push and read CI (AC2).
 - **Scratch layout for harness mutants.** H21 spawns `ddphotos_parity.mjs` and `ddphotos_page.mjs` from the
@@ -678,7 +710,7 @@ origin/main...<branch>` on each). The build re-runs both at its Step 0.
 Process-focused: how did the build go? What friction did the spec create?
 
 1. **What was unclear in the spec that slowed you down?**
-   — Only that the diff-size line (50 added) is 52 once the blank line before H20 is kept; the pasted blocks and the quoted mutant edits otherwise applied first time.
+   — Only that the diff-size line (50 added) ~~is 52 once the blank line before H20 is kept~~ (corrected at ship: verify found the blocks pasted byte for byte and no blank line added; the spec's 50 was a miscount); the pasted blocks and the quoted mutant edits otherwise applied first time.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
    — That `just ddphotos-page` fixes its own target dir, so a per-session `CARGO_TARGET_DIR` needs the recipe's inner `wasm-build` call.
@@ -694,10 +726,37 @@ Process-focused: how did the build go? What friction did the spec create?
 from the process-focused build reflection above.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Five things, from the evidence. (a) The separate design cycle. The frame had already prototyped and driven the
+   fix and recommended folding design into build; the maintainer ruled a separate design. Design cost $6.31 and the
+   build then cost $1.97 with every mutant matching the table and no deviation. What the design bought, on the
+   record: M7b's red set was seven rows, not four (C4, H22, H23 are SPEC-167's); the `ORDER` log is injected only in
+   H14's document; and a mutant copy that came out identical (zsh's `echo` broke the JSON) was caught by `cmp`. The
+   evidence does not show whether a folded build would have found those; it shows the design found them and the
+   build was cheap. (b) The probe PR. The frame pushed #280 (closed unmerged) because the Mac could not say what CI
+   does; it measured CI at about 1.9x the Mac and a margin of -1 to 8 ms on W, which decided the fix. It was the
+   right tool for a question only CI could answer. A frame prompt should say so: one draft probe PR, closed
+   unmerged, named in the frame. (c) The "50 lines added" miscount. The spec said 50; the real diff is 39 + 13 = 52.
+   The build explained the gap as a blank line before H20 that it restored; verify found the blocks pasted byte for
+   byte and no blank line added, so the story was false and unchecked. A build that finds a mismatch should paste
+   the diff of the blocks against the file, as verify did, or report the gap unexplained. (d) SPEC-167's three
+   proposals. Layout fact first: followed (`openPhoto` asserts it; it did not fire here). `cmp` before reading a
+   mutant: followed, and it caught a real identical copy. A measured margin on CI before a time bound: followed,
+   and it is the whole fix (CI margin 172-178 ms, read 178 and 176). (e) Cost. Through verify $17.73 (frame $6.11,
+   design $6.31, build $1.97, verify $3.34), against SPEC-167's [M] at $44.84 through its punch list and SPEC-166's
+   [S] at about $24.7 through verify. Verify's $3.34 is the largest per-cycle share after the two Opus frame and design cycles; it found
+   two wording items and two extra mutants, no defect.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer>
+   — Proposed, not applied. I grepped AGENTS §15-16, `guidance/constraints.yaml` and both earlier reflections.
+   SPEC-166's (i)-(vi) stay unapplied; this spec adds evidence to (i) mechanical red set (M7b's set grew from four
+   to seven rows and the design had to re-drive it) and to SPEC-167's three, each followed here and each useful
+   (above). New: "A build that finds a mismatch with the spec shows the check that explains it, or reports it
+   unexplained" (the 50-vs-52 story); nothing in AGENTS §15-16 or the earlier reflections covers it. New: "A frame
+   may push one probe branch, as a draft PR closed unmerged, when the question can only be answered on CI"; nothing
+   covers it, and #280 is one case. No DEC changes.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No new spec. Filed: the idea `page-check-margin-warnings` in `guidance/ideas.yaml` (a thin margin passes
+   silently; the "few tens of ms" comment), alongside the frame's `edit-page-png-make-scores-a-lossless-copy`. The
+   next STAGE-060 entries are Straighten (waits for STAGE-059), the test-bed round and the slim-wasm gate. Nothing in
+   the evidence names a gap they don't cover.

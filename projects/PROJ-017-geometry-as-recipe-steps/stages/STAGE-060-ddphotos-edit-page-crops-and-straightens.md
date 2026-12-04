@@ -241,15 +241,14 @@ In build order.
   SPEC-161's frame) but asserts nothing, so this stage's "stays inside its size gate" criterion has
   no gate for the bundle the page actually loads. Add a slim baseline and tolerance, or say in the
   Success Criteria that the full build's gate stands in for it. Found at SPEC-161's frame.
-- [ ] **SPEC-168** (designed 2026-12-04) — [S] **Make H14 hold on CI.** H14 ("a copy that lands inside the debounce is not shown")
+- [x] **SPEC-168** (merged 2026-12-04, PR #281) — [S] **Make H14 hold on CI.** H14 ("a copy that lands inside the debounce is not shown")
   asserts the make took under 200 ms. `took` runs from the page posting `make` to the button reading idle and
   enabled, so it is the worker's PNG encode plus the round trip. CI read 234, 241, 241, 181 and 143 ms; the Mac
   reads 102–126 ms. Measure the reply's `r.ms` against `took` on CI first. The row really tests order (the reply
   lands before the debounced preview), so asserting that order may beat a time bound; SPEC-166 named a smaller
   copy as the fallback. Found at SPEC-167's build and verify.
-  **Reserved: SPEC-168** (2026-12-04, frame prompt `specs/prompts/SPEC-168-frame.md`).
 
-**Count:** 8 resolved (7 shipped specs, 1 folded) / 1 active / 3 pending — re-derived 2026-12-04 at SPEC-168's frame, over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (7), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (1) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (3)
+**Count:** 9 resolved (8 shipped specs, 1 folded) / 0 active / 3 pending — re-derived 2026-12-04 at SPEC-168's ship, over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (8), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (0) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (3)
 
 ## Design Notes
 

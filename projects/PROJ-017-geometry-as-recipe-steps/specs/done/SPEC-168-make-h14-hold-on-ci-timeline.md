@@ -26,4 +26,5 @@ Cycle prompts live in `prompts/SPEC-168-<cycle>.md`.
   every mutant matched, plus HF (equivalent) and HA (reaches "reply never came back"). CI: 178 and 176 ms. Two
   wording items for ship (the "50 added" miscount, the coverage map's reason); cleanups: the "few tens of ms"
   comment, and a margin under 100 ms passes silently (→ ideas). Verify $3.15.
-- [ ] **ship**
+- [x] **merge** (2026-12-04, maintainer) — PR #281 as 424b5a76, head 41973078 ("Update branch" over the approved 12175c44; no code change).
+- [x] **ship** (2026-12-04, Sonnet, `prompts/SPEC-168-ship.md`): merged as 424b5a76 via PR #281; spec corrected, idea `page-check-margin-warnings` filed, reflected, archived. Total cost $18.46 through ship.

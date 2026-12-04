@@ -740,3 +740,12 @@ ideas:
     likely_home: "PROJ-017 STAGE-060"
     gate: null
     notes: "Measured on a scratch worker.js on the Mac, W (1600 x 1071) to PNG at 400 px: r.ms 103-106, of which transform 46-48 ms, optimizeDetailed 5 ms, and the rest (about 52 ms) the score against the edit plus info(). A lossless copy scores 100 by construction, so the page could report that without scoring. Not a defect; a page change, so its own ruling. The summary line reads 'similarity 100.0 / 100' today."
+
+  - id: page-check-margin-warnings
+    title: "Page check: warn when a row passes on a thin margin"
+    status: proposed
+    source: "2026-12-04 SPEC-168 verify (PR #281)"
+    home: null
+    likely_home: "PROJ-017 STAGE-060"
+    gate: null
+    notes: "Two findings, neither a defect. (1) Assert: H14 passes at any positive margin; SPEC-168's AC2 said a margin under 100 ms would be 'reported as a finding', but only a person reading the line would see it. Print or flag a margin under a stated bar. CI read 176-178 ms; the row flips when the copy alone nears 200 ms, about 8x CI's make time. (2) Wording: H14's comment says the copy 'is made in a few tens of milliseconds', which the row does not assert; measured 11-21 ms on the Mac and 22-25 ms on CI. Both are verify's optional cleanups."
