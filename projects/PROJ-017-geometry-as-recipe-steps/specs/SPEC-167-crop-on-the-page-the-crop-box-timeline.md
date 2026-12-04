@@ -38,7 +38,10 @@ Cycle prompts live in `prompts/SPEC-167-<cycle>.md`.
   re-driven on the merged harness, no red set moved; 5,300 key presses kept the box in the photo and ≥ 64; squash
   tree equals `19314987`'s; CI on `9d43738a` green, H14 143 ms. H14 is flaky by design on CI (`took` is the worker's
   PNG encode plus round trip; 143–241 ms) → its own PR. Three page findings → `guidance/ideas.yaml`. Verify $9.69.
-- [~] **punch list** (2026-12-03, `prompts/SPEC-167-punchlist.md`, Sonnet; `just wt fix/spec-167-punch -- --model sonnet`):
-  a new draft PR from `main`: delete the stray `edit.css` comment, re-drive M31 as the real `[hidden]` removal, sync
-  the spec's `openPhoto`/D7 code and the 823.984375 px sentence with the harness. Build Completion's rest stays ship's.
+- [x] **punch list** (2026-12-03, `prompts/SPEC-167-punchlist.md`, Sonnet; `just wt fix/spec-167-punch -- --model sonnet`):
+  draft PR #279 at `037c958e`, `edit.css` −2 and the spec +40/−12; every CI leg green. The stray comment is gone; M31
+  is now the real `[hidden]` removal, 13 red (D1 D2 D2b D3 D5 D6 D7 D8 T1 T2 T4 E1 A1); the spec's `openPhoto` and D7
+  blocks equal the harness (empty diffs). Left for ship: the `CI_SNAPSHOT` placeholder in "Punch list (verify)",
+  and Deviations' M31 line. Self-reported $0.79 over 19 messages, measured early; the whole transcript is 32
+  messages, 2,608,263 tokens, **$1.22** (orchestrator re-priced, max output per id). Ship records $1.22.
 - [ ] **ship**
