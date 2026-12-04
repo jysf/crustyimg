@@ -82,6 +82,19 @@ cost:
       estimated_usd: 6.32
       rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
       note: "Measured just before the last commit, from the session JSONL found by content, deduped by message.id (max output_tokens); 114 messages, all claude-sonnet-5-5, no subagents. Measured at the last turn, after the CI fix; includes the scrollbar fix and the CI reads."
+    - cycle: punchlist
+      date: 2026-12-03
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 1437463
+      tokens_breakdown:
+        input: 38
+        cache_creation: 63523
+        cache_read: 1364663
+        output: 9239
+      estimated_usd: 0.79
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured at the last turn before the cost commit, from the session JSONL found by content, deduped by message.id (max output_tokens); 19 messages, no subagents. Excludes this cost commit's own turn."
   totals:
     tokens_total: 0
     estimated_usd: 0
@@ -721,8 +734,6 @@ handles, the `.crop-tools` row, `#crop`, `#crop-controls`, the 4 presets, `#crop
   border-radius: 0;
 }
 
-/* `.frame img` sets a display, which would otherwise show a hidden preview. */
-
 .crop-view {
   position: relative;
   touch-action: none;
@@ -985,8 +996,8 @@ scratchpad. H14 stayed under 200 ms in every run. The red lines are pasted from 
 characters. "Green" means every other row of the 58 passed.
 
 These runs used the rows as written except two edits made after them: A1's check that `#preview`'s computed
-`display` is `none` (added after M31; the final prototype run and M31's re-run include it), and two unused helper
-lines removed. No mutant below touches `#preview`'s display.
+`display` is `none` (added late; the final prototype run includes it), and two unused helper
+lines removed. Only M31 touches `#preview`'s display.
 
 - **M1, the ratio not applied** (`toCopyDelta(e.clientX - gesture.x0, gesture.ratio)` → `…, 1)`, and the same for
   `dy`). 14 red, for example:
@@ -1075,15 +1086,14 @@ lines removed. No mutant below touches `#preview`'s display.
 - **M30, fixed 24 px corners and 12 px sides** (`--corner: 24px; --side: 12px;`). Red, E2: `corner 24 × 24,
   expected 8.91 × 24; west side 12 × 627, expected 4.58 × 627`. The move and resizes still worked on T (a 3 px
   strip stays between the side handles), so the rule's guard is the handle size.
-- **M31, an extra `.frame img[hidden] { display: none; }` rule removed.** Green, 58 rows, including A1's computed
-  `display` check: `edit.css:45` already makes `hidden` win. The prototype dropped the rule; M31's run is the final
-  prototype's.
+- **M31, the `[hidden]` rule at `edit.css:45` removed** (the rule only; its comment stays). 13 red: D1, D2, D2b,
+  D3, D5, D6, D7, D8, T1, T2, T4, E1, A1. A1: `the preview's display in crop mode block, expected none`.
 - **M32, the blob URL made after the bytes are transferred.** 26 red. For example O1: `base 0 × 0, expected 1071 ×
   1600; 3:2: {"x":0,"y":0,"w":0,"h":0}, expected {"x":2,"y":0,"w":1067,"h":1600}; …`, and D1: `ratio undefined,
   expected 0.514990234375; …`.
 
-**Summary:** 30 mutants driven, all through the override. 25 red, each on the rows listed. 5 green, each recorded:
-M5a, M13, M18 and M18b are equivalent, and M31 removes a redundant rule. None was left undriven. Every red row
+**Summary:** 30 mutants driven, all through the override. 26 red, each on the rows listed. 4 green, each recorded:
+M5a, M13, M18 and M18b are all equivalent. None was left undriven. Every red row
 above is read off its run; no cell was kept from the frame's expectations (the frame's M4 cell named D4, which
 stays green here).
 
@@ -1179,7 +1189,9 @@ no-op and drag-ending rows are X17, X21 and X32–X35.
 **Expected values are literals from hand arithmetic or native geometry,** shown in each row's comment, never read
 from `recipe.js` or `edit.js` (trap 19):
 - **The shown ratios** are layout facts, asserted as preconditions in the rows that depend on them. W's 1600 px is
-  shown 823.984375 CSS px wide at 1200 × 900 (ratio `0.514990234375`); R, P and T's 1600 px are shown 675 tall
+  shown 823.984375 CSS px wide at 1200 × 900 with scrollbars hidden (ratio `0.514990234375`). With a 15 px
+  scrollbar W shows 808.984375 px wide (ratio `0.505615234375`), and the drag still moves by the CSS distance over
+  that ratio, rounded once. R, P and T's 1600 px are shown 675 tall
   (75vh of 900; ratio `0.421875`).
 - **A drag of `d` CSS px** moves `round(|d| / ratio)` photo px: −60 → 116.51 → 117; −30 → 58.25 → 58; −50 →
   97.09 → 97; −20 → 38.84 → 39; 100 → 237.04 → 237 on T; 150 → 355.56 → 356 on T.
@@ -1194,6 +1206,9 @@ from `recipe.js` or `edit.js` (trap 19):
   `photo_square.webp` (S, photo 5), appended so W, R and T keep photos 1–3. No existing row's index or literal
   moves: H1–H21 open only photos 1–3 by number, and none reads the count. The header comment's "two photos" list
   names all five.
+- `Emulation.setScrollbarsHidden { hidden: true }` after the first `setDeviceMetricsOverride` (and after each of
+  D7's two): a classic scrollbar takes 15 px on Linux, and the rows' literals assume none. `openPhoto` also reads
+  `clientWidth` and stops unless it is 1200.
 - `COUNTER` also counts `plan` messages in `window.__plans`, outside `__renders`, so `LOADED` and every existing
   renders literal stay as they are.
 - H14's row name gains ` (the make took N ms)` on a pass, from the `took` it already measures.
@@ -1230,6 +1245,8 @@ async function openPhoto(which, label) {
   if (seen.href !== `${baseUrl}${photoPath(which)}` || seen.renders !== LOADED || seen.size !== PHOTOS[which].size) {
     throw new Stop(`${label}: not ${which}'s fresh document: ${q(seen)}`);
   }
+  const width = await read("document.documentElement.clientWidth");
+  if (width !== 1200) throw new Stop(`${label}: layout width ${width}, expected 1200 (a scrollbar takes width)`);
 }
 
 const click = (id) => read(`${byId(id)}.click()`);
@@ -1498,6 +1515,7 @@ things. The red messages in the mutation table are pasted from runs.
     // D7 D1 at a device pixel ratio of 2: both sides of the ratio are CSS px, so the box is the same.
     {
       await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 2, mobile: false });
+      await cdp.send("Emulation.setScrollbarsHidden", { hidden: true });
       const p = [];
       try {
         await openPhoto("W", "D7");
@@ -1516,6 +1534,7 @@ things. The red messages in the mutation table are pasted from runs.
         check(p, await readBox(), box(13, 0, 1339, 1071), "");
       } finally {
         await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+        await cdp.send("Emulation.setScrollbarsHidden", { hidden: true });
       }
       row("D7 a drag at a device pixel ratio of 2", problemsOf(p));
     }
@@ -2543,8 +2562,8 @@ necessary during build, create a new spec rather than expanding this one.
 - M20 C3 only (C6 green). M21 D8. M22 T3. M23 C5.
 - M24 K1 K2 K3 K4 K5 A1. M25 K2 K3. M26 O1 O2 O3 O4 A1. M27 A1.
 - M28 A2: `changes to #make-blocked over the drag 6, expected 1`.
-- M30 E2. M31 green. M32 26 red (D1 D2 D2b D3 D5 D6 D7 D8 T1 T2 T3 T4 K1–K5 O1–O4 E1 E2 NF1 A1 A2).
-- Green: M5a, M13, M18, M18b, M31, as the design called them. No cell of the spec's table was wrong.
+- M30 E2. M31 13 red (D1 D2 D2b D3 D5 D6 D7 D8 T1 T2 T4 E1 A1). M32 26 red (D1 D2 D2b D3 D5 D6 D7 D8 T1 T2 T3 T4 K1–K5 O1–O4 E1 E2 NF1 A1 A2).
+- Green: M5a, M13, M18, M18b, as the design called them. No cell of the spec's table was wrong.
 
 **CI** (head 29f706c6, the build plus a merge of main that carries the pin-project-lite bump):
 - The first CI run, before the harness fix, failed the page leg with 11 of 58 rows: H14 at 234 ms and ten geometry rows off by 1-2 px. The page's ratio was 0.505615 on the Linux runner, against 0.514990 on the Mac, because a classic scrollbar took width. That was a wrong design call: the rows' literals assume no scrollbar.
@@ -2553,6 +2572,15 @@ necessary during build, create a new spec rather than expanding this one.
 - H14 is a known failure outside this spec: main's own code reads 241 ms on PR #278, a `Cargo.lock`-only PR. On the Mac H14 reads 117 ms. The bound is unchanged; the page leg stays red on this row until the runner or the bound is dealt with separately.
 - `ddphotos-parity`: `16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 173 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures, K=1 (cap 78)`.
 - Every other leg passes, including cargo-deny after the bump.
+
+### Punch list (verify)
+
+Done on `fix/spec-167-punch`, text only; `edit.js`, `index.html`, `recipe.js`, `worker.js`, both harnesses and DEC-120 are unchanged.
+- **Stray comment:** the `.frame img` comment is deleted from `edit.css` and from the spec's CSS block. `[hidden]` at `edit.css:45` is the rule that does that job.
+- **M31:** now "the `[hidden]` rule at `edit.css:45` removed" (the rule only, its comment kept), driven through `DDPHOTOS_EDIT_DIR`: 13 red, D1 D2 D2b D3 D5 D6 D7 D8 T1 T2 T4 E1 A1, the same count as verify's. A1: `the preview's display in crop mode block, expected none`. The summary reads 30 mutants, 26 red, 4 green (M5a, M13, M18, M18b, all equivalent).
+- **Test code:** `openPhoto` and D7 are pasted from `tests/ddphotos_page.mjs` and `diff` against it is empty for both; the harness-changes list gains the `setScrollbarsHidden` bullet; the shown-ratio sentence gains "with scrollbars hidden" and verify's 15 px measurement (808.984375 px, ratio `0.505615234375`).
+- **Page check on this branch:** `ddphotos-page: 58 rows, 0 failed` (H14: 105 ms).
+- **CI snapshot:** CI_SNAPSHOT
 
 ### Build-phase reflection (3 questions, short answers)
 
