@@ -99,18 +99,18 @@ cost:
       date: 2026-12-04
       model: claude-sonnet-5-5
       interface: claude-code
-      tokens_total: 1381697
+      tokens_total: 2034897
       tokens_breakdown:
-        input: 36
-        cache_creation: 64669
-        cache_read: 1310631
-        output: 6361
-      estimated_usd: 0.73
+        input: 50
+        cache_creation: 72733
+        cache_read: 1950872
+        output: 11242
+      estimated_usd: 1.03
       rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
-      note: "Measured before the ship push (18 messages); ship re-measures after its last push and updates this entry if it moved."
+      note: "Measured after the ship push (25 messages), deduped by message.id (max output_tokens); excludes this cost commit's own turns."
   totals:
-    tokens_total: 26488980
-    estimated_usd: 18.46
+    tokens_total: 27142180
+    estimated_usd: 18.76
     session_count: 5
 ---
 
