@@ -20,5 +20,10 @@ Cycle prompts live in `prompts/SPEC-168-<cycle>.md`.
   Draft PR #281: code `dee926af`, spec `12175c44`; diff +52 −16 in two hunks. Mac 58/0, H14 186/15 ms; CI run
   47395362860: H14 margin 178 ms, make 22 ms, 58/0. Every mutant matched the design's table. Build $1.86 at its
   last turn (the spec's entry says $1.69, measured before the cost commit; ship re-prices).
-- [~] **verify** (2026-12-04, `prompts/SPEC-168-verify.md`, Opus; `just wt verify/spec-168 -- --model opus`)
+- [x] **verify** (2026-12-04, `prompts/SPEC-168-verify.md`, Opus; `just wt verify/spec-168 -- --model opus`)
+  **APPROVED at `12175c44`.** Real row 20/20 on the Mac (margin 180–190 ms); the guard flips at a reply near +200 ms
+  and nowhere else (held 170 ms passes, 190 ms red; W 400 passes, W 800 red). `ORDER` dies with H14's document;
+  every mutant matched, plus HF (equivalent) and HA (reaches "reply never came back"). CI: 178 and 176 ms. Two
+  wording items for ship (the "50 added" miscount, the coverage map's reason); cleanups: the "few tens of ms"
+  comment, and a margin under 100 ms passes silently (→ ideas). Verify $3.15.
 - [ ] **ship**
