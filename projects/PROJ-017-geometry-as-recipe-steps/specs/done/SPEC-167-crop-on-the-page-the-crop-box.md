@@ -7,7 +7,7 @@
 task:
   id: SPEC-167
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: M                    # S | M | L  (L means split it)
@@ -73,32 +73,58 @@ cost:
       date: 2026-12-02
       model: claude-sonnet-5-5
       interface: claude-code
-      tokens_total: 15329999
+      tokens_total: 15724691
       tokens_breakdown:
-        input: 248
-        cache_creation: 246074
-        cache_read: 15024556
-        output: 59121
-      estimated_usd: 6.32
+        input: 256
+        cache_creation: 250707
+        cache_read: 15411840
+        output: 61888
+      estimated_usd: 6.49
       rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
-      note: "Measured just before the last commit, from the session JSONL found by content, deduped by message.id (max output_tokens); 114 messages, all claude-sonnet-5-5, no subagents. Measured at the last turn, after the CI fix; includes the scrollbar fix and the CI reads."
+      note: "Re-measured at ship from the whole session transcript (found by its worktree, feat-spec-167-crop-box), deduped by message.id (max output_tokens); 118 messages, all claude-sonnet-5-5, no subagents. Covers the build, the scrollbar fix and the CI reads to the last turn. Replaces the earlier $6.32 (114 messages), whose note said both 'just before the last commit' and 'at the last turn'."
+    - cycle: verify
+      date: 2026-12-03
+      model: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 13950867
+      tokens_breakdown:
+        input: 152
+        cache_creation: 225021
+        cache_read: 13656727
+        output: 68967
+      estimated_usd: 9.96
+      rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured at ship from the whole session transcript (found by its worktree, verify-spec-167), deduped by message.id (max output_tokens); 74 messages, all claude-opus-5-5, no subagents. The session reported 13,697,320 tokens, $9.69, 73 messages; the extra message is its last turn."
     - cycle: punchlist
       date: 2026-12-03
       model: claude-sonnet-5-5
       interface: claude-code
-      tokens_total: 1437463
+      tokens_total: 2608263
       tokens_breakdown:
-        input: 38
-        cache_creation: 63523
-        cache_read: 1364663
-        output: 9239
-      estimated_usd: 0.79
+        input: 66
+        cache_creation: 70452
+        cache_read: 2524484
+        output: 13261
+      estimated_usd: 1.22
       rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
-      note: "Measured at the last turn before the cost commit, from the session JSONL found by content, deduped by message.id (max output_tokens); 19 messages, no subagents. Excludes this cost commit's own turn."
+      note: "Re-measured at ship from the whole session transcript (found by its worktree, fix-spec-167-punch), deduped by message.id (max output_tokens); 32 messages, no subagents. The session self-reported 1,437,463 tokens, $0.79 over 19 messages, measured before its last turns; this equals the orchestrator's measurement."
+    - cycle: ship
+      date: 2026-12-04
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 1656544
+      tokens_breakdown:
+        input: 40
+        cache_creation: 73463
+        cache_read: 1574393
+        output: 8648
+      estimated_usd: 0.88
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured after the ship push, from the session JSONL found by its worktree (docs-spec-167-ship), deduped by message.id (max output_tokens); no subagents. Excludes any later cost-only commit's turn."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 70957764
+    estimated_usd: 45.72
+    session_count: 6
 ---
 
 # SPEC-167: Crop on the page: the crop box
@@ -1130,47 +1156,47 @@ stays green here).
 
 ## Acceptance Criteria
 
-- [ ] **AC1, Crop shows the box.** Crop shows the published photo, upright, with a box over the current crop (the
+- [x] **AC1, Crop shows the box.** Crop shows the published photo, upright, with a box over the current crop (the
   whole photo for none), the size line, and focus on the box. Crop's `aria-pressed` is `"true"` (A1, O1–O4).
-- [ ] **AC2, a pointer drag moves or resizes the box** by the CSS distance over the shown ratio, rounded once from
+- [x] **AC2, a pointer drag moves or resizes the box** by the CSS distance over the shown ratio, rounded once from
   where the pointer went down, at DPR 1 and 2 (D1, D2, D3, D7, E1, E2).
-- [ ] **AC3, the drag survives the pointer leaving the box, and ends on every interruption.** The box follows a
+- [x] **AC3, the drag survives the pointer leaving the box, and ends on every interruption.** The box follows a
   pointer that has left it, to the photo's edge (D6). A lost capture (D8), a cancelled touch (T2, keeping the last
   move) and Done mid-drag (D5) end the drag: later moves change nothing. A second pointer is ignored (T3). Touch
   drags the box (T1) and doesn't scroll the page (T4).
-- [ ] **AC4, keys.** An arrow moves the box 1 photo pixel and Shift+arrow 10 (K1, K2); on the focused bottom-right
+- [x] **AC4, keys.** An arrow moves the box 1 photo pixel and Shift+arrow 10 (K1, K2); on the focused bottom-right
   corner they resize it (K3); a key with nothing to move sends no plan (K4); Alt or Ctrl with an arrow is left to
   the browser (K5).
-- [ ] **AC5, presets follow the photo's orientation, in both written orders,** with Swap and Reset, on W, R, P and
+- [x] **AC5, presets follow the photo's orientation, in both written orders,** with Swap and Reset, on W, R, P and
   S (O1–O4, D9).
-- [ ] **AC6, the live line and fit.** Each crop change sends one plan and updates the line; an action that changes
+- [x] **AC6, the live line and fit.** Each crop change sends one plan and updates the line; an action that changes
   nothing sends none (D2, K4, C5). A box where no size fits blocks live, mid-drag, and unblocks (NF1), and
   `#make-blocked` is written only when the fit changes (A2).
-- [ ] **AC7, crop mode renders nothing (fails closed).** No preview is rendered during or after a drag, with the
+- [x] **AC7, crop mode renders nothing (fails closed).** No preview is rendered during or after a drag, with the
   pointer held (D2b), up (D2b), cancelled (T2), capture lost (D8) or Done mid-drag (D5, nothing after Done's own
   preview); nor for a form change in crop mode (C5); nor for a preview pending (C2) or in flight (C7) when Crop is
   pressed.
-- [ ] **AC8, Done shows the finished preview:** of a box (D4), a reset (D9), and, on a blocked plan, the published
+- [x] **AC8, Done shows the finished preview:** of a box (D4), a reset (D9), and, on a blocked plan, the published
   photo with the reason and no render (NF1). Each Done renders one preview (D4), and focus returns to Crop (D4,
   A1).
-- [ ] **AC9, Make is disabled in crop mode (fails closed).** A Make forced enabled and clicked in crop mode makes
+- [x] **AC9, Make is disabled in crop mode (fails closed).** A Make forced enabled and clicked in crop mode makes
   nothing (C3); Enter in a text field submits nothing (C6); after Done, Make comes back (C3).
-- [ ] **AC10, Crop is disabled while a copy is made (fails closed),** and a click on it then does nothing; it comes
+- [x] **AC10, Crop is disabled while a copy is made (fails closed),** and a click on it then does nothing; it comes
   back after the copy (C1).
-- [ ] **AC11, a plan for a form no longer on screen is never drawn (fails closed).** Make's plan, when the form
+- [x] **AC11, a plan for a form no longer on screen is never drawn (fails closed).** Make's plan, when the form
   changed in flight, draws no block and shows the stale-copy note, for a position change (H22) and a format change
   (H23). A preview's plan in flight at Crop is dropped (C7). The live plans need no check (M13, equivalent).
-- [ ] **AC12, a copy made straight after Done is the crop's,** and shown (C4).
-- [ ] **AC13, the hit area.** The corner handle is reached 2 CSS px inside the photo's own corner (E1); on a thin
+- [x] **AC12, a copy made straight after Done is the crop's,** and shown (C4).
+- [x] **AC13, the hit area.** The corner handle is reached 2 CSS px inside the photo's own corner (E1); on a thin
   box the handles shrink by `min(24px, 33%)` and `min(12px, 17%)` and the middle still moves it (E2).
-- [ ] **AC14, ARIA.** The roles, labels, `aria-pressed`, Swap's `disabled`, the one focusable handle, the status
+- [x] **AC14, ARIA.** The roles, labels, `aria-pressed`, Swap's `disabled`, the one focusable handle, the status
   after a key settles, and the tab order are as "The DOM" lists (A1).
-- [ ] **AC15, the page check.** P and S are photos 4 and 5 of the fake site; H14 prints its time on a pass; the 37
+- [x] **AC15, the page check.** P and S are photos 4 and 5 of the fake site; H14 prints its time on a pass; the 37
   rows each prove their document (trap 22); the whole check passes once against a server that delays the HTML
   body by 1,500 ms.
-- [ ] **AC16, the README** reads the three texts in "The README".
-- [ ] **AC17, DEC-120** reads the amended rule 4 and the updates in "DEC-120's rule 4, amended".
-- [ ] **AC18, nothing else changes.**
+- [x] **AC16, the README** reads the three texts in "The README".
+- [x] **AC17, DEC-120** reads the amended rule 4 and the updates in "DEC-120's rule 4, amended".
+- [x] **AC18, nothing else changes.**
   - H1–H21 pass unchanged (H14's name gains its time on a pass), and the page reads `ddphotos-page: 58 rows, 0
     failed`.
   - The parity summary reads `16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 173
@@ -2519,7 +2545,7 @@ necessary during build, create a new spec rather than expanding this one.
 *Filled in at the end of the **build** cycle, before advancing to verify.*
 
 - **Branch:** `feat/spec-167-crop-box`
-- **PR (if applicable):** #277 (draft)
+- **PR (if applicable):** #277, merged as the squash 9d43738a on 2026-12-03 at 15:49 UTC, before verify; punch list #279, merged as 085859a1 (corrected at ship)
 - **All acceptance criteria met?** yes (the CI legs are read in the PR, see below)
 - **New decisions emitted:** none (DEC-120's rule 4 amended)
 - **Files this diff touches** (`git diff --name-only origin/main...HEAD`: 6 files before this commit; this commit adds the spec, so 7 with it):
@@ -2533,9 +2559,10 @@ necessary during build, create a new spec rather than expanding this one.
 - **Deviations from spec:**
   - The helpers, rows, DOM, CSS and crop section were applied from the spec's code blocks by script, not retyped.
   - The first `git push` needed `--set-upstream` (a new branch); it was not refused.
-  - M31: the fixed page never had the extra rule, so M31 ran as an identical copy of the fixed page (green).
+  - ~~M31: the fixed page never had the extra rule, so M31 ran as an identical copy of the fixed page (green).~~ (corrected at ship: an identical copy is not a mutant; the punch list re-drove M31 as the `[hidden]` rule at `edit.css:45` removed, 13 red including A1)
+  - The harness fix `6e0b1129`, after the first CI run: `Emulation.setScrollbarsHidden` after each metrics override, and `openPhoto` throws unless `clientWidth` is 1200 (ruled 2026-12-03). The punch list synced the spec's code with it. (corrected at ship)
   - The page was written before the red baseline run; the baseline ran against a copy of today's page from `HEAD` (`git archive`), and the rows were committed and pushed alone first.
-- **Follow-up work identified:** none.
+- **Follow-up work identified:** the H14 entry in STAGE-060's Spec Backlog ("Make H14 hold on CI"), and the idea `crop-box-loose-ends` in `guidance/ideas.yaml`. (corrected at ship)
 
 **Evidence**
 - **Red baseline** (today's page via the override): `ddphotos-page: 20 rows, 1 failed`, `FAIL Error: TypeError: Cannot read properties of null (reading 'click')` at D1. Nothing before D1 was red.
@@ -2572,6 +2599,7 @@ necessary during build, create a new spec rather than expanding this one.
 - H14 is a known failure outside this spec: main's own code reads 241 ms on PR #278, a `Cargo.lock`-only PR. On the Mac H14 reads 117 ms. The bound is unchanged; the page leg stays red on this row until the runner or the bound is dealt with separately.
 - `ddphotos-parity`: `16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 173 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures, K=1 (cap 78)`.
 - Every other leg passes, including cargo-deny after the bump.
+- Final head `19314987`: every leg green, H14 181 ms. The merge run on `9d43738a` (run 47143145600): all 14 jobs green, H14 143 ms. H14 read 234, 241, 241, 181 and 143 ms on CI against a 200 ms bound: a flaky row, filed as its own STAGE-060 entry. (corrected at ship)
 
 ### Punch list (verify)
 
@@ -2580,7 +2608,7 @@ Done on `fix/spec-167-punch`, text only; `edit.js`, `index.html`, `recipe.js`, `
 - **M31:** now "the `[hidden]` rule at `edit.css:45` removed" (the rule only, its comment kept), driven through `DDPHOTOS_EDIT_DIR`: 13 red, D1 D2 D2b D3 D5 D6 D7 D8 T1 T2 T4 E1 A1, the same count as verify's. A1: `the preview's display in crop mode block, expected none`. The summary reads 30 mutants, 26 red, 4 green (M5a, M13, M18, M18b, all equivalent).
 - **Test code:** `openPhoto` and D7 are pasted from `tests/ddphotos_page.mjs` and `diff` against it is empty for both; the harness-changes list gains the `setScrollbarsHidden` bullet; the shown-ratio sentence gains "with scrollbars hidden" and verify's 15 px measurement (808.984375 px, ratio `0.505615234375`).
 - **Page check on this branch:** `ddphotos-page: 58 rows, 0 failed` (H14: 105 ms).
-- **CI snapshot:** CI_SNAPSHOT
+- **CI snapshot:** PR #279 at `037c958e`: every leg green. Merged head `3120572b`: the three required build legs and the page check green. (corrected at ship)
 
 ### Build-phase reflection (3 questions, short answers)
 
@@ -2593,7 +2621,7 @@ Process-focused: how did the build go? What friction did the spec create?
    — The demo smoke needs its `TMPDIR` folder to exist before it runs; the build notes only say to make one per run.
 
 3. **If you did this task again, what would you do differently?**
-   — Run the red baseline before applying the page, not after (I applied the page first and took the baseline from a `git archive` copy). No design call turned out wrong.
+   — Run the red baseline before applying the page, not after (I applied the page first and took the baseline from a `git archive` copy). ~~No design call turned out wrong.~~ (corrected at ship: the drag rows' ratio literals assumed no scrollbar, measured only on the Mac; Linux CI drew a 15 px scrollbar, and the 2026-12-03 ruling fixed it in the harness)
 
 ---
 
@@ -2603,10 +2631,40 @@ Process-focused: how did the build go? What friction did the spec create?
 from the process-focused build reflection above.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Six things, from the evidence. (a) The scrollbar. The design drove all 58 rows twice, only on the Mac, where
+   overlay scrollbars take no width; Linux CI drew a 15 px one and ten drag rows failed. The design record could
+   not show the literals were platform-bound, because nothing in it named the layout fact they rest on. A design
+   prompt for a geometry row should say: assert the layout fact (`clientWidth`, DPR) in the harness, as `openPhoto`
+   now does; one run on the CI image would also have caught it, but only the assertion keeps catching it. The
+   build's own reflection said "no design call turned out wrong"; that was corrected above. (b) The merge before
+   verify. Verify still ran, on `main`, and found only wording; the cost was a second PR (#279), a second CI wait
+   and an Actions incident that needed an empty commit to re-trigger CI. The evidence shows no defect a pre-merge
+   verify would have stopped, and nothing more. (c) M31. The design called it driven and green, and the build ran
+   it as an identical copy and called it matched; both "green" claims were vacuous, and verify found it. A `cmp`
+   of the mutant against the page, which the design's method said it did, would have shown no difference. (d) The
+   build prompt's "rebase before each push" forced a force-push on an already-pushed branch; the maintainer
+   authorized one force-with-lease. The later prompts say "rebase only before the first push"; no later
+   push is recorded as refused in the records I read, which is one spec of evidence, not proof the line is enough. (e) The punch list measured its cost
+   at $0.79 and the whole transcript is $1.22, a third under; SPEC-166's frame and design did the same. "Measure
+   after your last push" is not being followed by the sessions themselves, so ship re-measures. (f) Size. [M] cost
+   $44.84 through the punch list (frame $9.36, design $17.81, build $6.49, verify $9.96, punch list $1.22),
+   against SPEC-166's [S] at about $24.7 through verify and SPEC-165's $46.60 over six cycles. The design
+   was the largest share ($17.81, 40%), and the CI round it did not predict (scrollbar, H14) fell to the build.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer>
+   — Proposed, not applied. I grepped AGENTS.md, `guidance/constraints.yaml`, the two HANDOFF files in the repo
+   (PROJ-010, PROJ-011) and SPEC-166's reflection. SPEC-166's (i) mechanical red set: M31 adds a new kind (a cell
+   that was green because the copy never differed); AGENTS lines 683-684 cover naming an equivalent mutant, not
+   proving the copy differs. (ii) fails-closed rows: AC7, AC9, AC10 and AC11 here each have a row that drives the
+   closed path; still in no AGENTS section or `guidance/` file, so this is a third piece of evidence. (v) push in
+   its own plain call: this ship prompt carries it; AGENTS and the HANDOFFs still do not. New: "A row whose
+   literal depends on layout asserts the layout fact first" (`clientWidth`, DPR); I found nothing on it in those
+   files. New: "A mutant's run is read only after `cmp` shows the copy differs from the page"; nothing covers it.
+   New: "A time bound on a CPU encode is not asserted on a shared runner without a measured margin there"; nothing
+   covers it, and H14 read 234, 241, 241, 181 and 143 ms against 200. No DEC changes (DEC-120's rule 4 was
+   amended in the build).
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — Two items are filed: "Make H14 hold on CI" as a STAGE-060 Spec Backlog entry, and the idea
+   `crop-box-loose-ends` in `guidance/ideas.yaml`. The next STAGE-060 entries are Straighten (waits for
+   STAGE-059), the test-bed round and the slim-wasm gate. Nothing in the evidence names a gap they don't cover.

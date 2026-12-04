@@ -722,3 +722,12 @@ ideas:
     likely_home: STAGE-060
     gate: null
     notes: "Today a long text at 400 px gets a 4-6 px mark with no crop (P at 400, 120 characters: size 4). Every size SPEC-165 rescues is 4-7 px. A floor of 8 px would change uncropped outputs, so it is its own ruling."
+
+  - id: crop-box-loose-ends
+    title: "Crop box loose ends: the live line behind a render, the ratio frozen at the press, a blur-ended drag's status"
+    status: proposed
+    source: "2026-12-03 SPEC-167 verify (on main after PR #277)"
+    home: null
+    likely_home: "PROJ-017 STAGE-060"
+    gate: null
+    notes: "Three findings, none a defect. (1) Claim: the size line can queue behind a preview render posted before Crop; it read empty 18 ms after Crop and was right later, because the live plans wait behind that render in the one worker. (2) Claim: the ratio is read at the press, so a window resize mid-drag makes the box lag the pointer (about 11 CSS px in verify's drive). (3) Assert: a drag ended by window blur does not repeat the line in the status region. Verify's optional cleanups, not filed: no row presses 16:9 on a portrait or square photo or Swaps it, no row drives blur mid-drag, some literals lack worked arithmetic (D1's 4:5 box, T3's 264, O4's 1:1), and DEC-120 rule 1's first line is about 170 characters."

@@ -198,7 +198,7 @@ In build order.
   encodes). See SPEC-166's "Maintainer rulings".
   **Shipped 2026-11-28 as the split half** (PR #276, verify APPROVED at `268f730b`, DEC-120): the scope text above is the
   pre-split entry; the box, presets and keys moved to the crop-box entry below.
-- [ ] **SPEC-167** (designed 2026-12-02) — [M] **Crop on the page: the crop box.** The second half of the entry above, split at
+- [x] **SPEC-167** (merged 2026-12-03, PR #277; punch list PR #279) — [M] **Crop on the page: the crop box.** The second half of the entry above, split at
   SPEC-166's frame. The Crop button and the box over the oriented base (`meta.bytes`), presets, Swap, Reset and
   Done, Pointer Events with `touch-action: none` and `setPointerCapture`, keys, ARIA, the live size line and the
   live note from a `plan` per move (0.4 ms median at SPEC-166's frame), Crop disabled while a copy encodes, handle
@@ -222,6 +222,7 @@ In build order.
   **Ruled 2026-12-02:** all five frame recommendations accepted: one spec at [M]; DEC-120 rule 4 amended to the
   `makeCopy` generation check (H22); no Escape binding; key steps of 1 and 10 copy pixels; H23 taken. See SPEC-167's
   "Maintainer rulings".
+  **Shipped 2026-12-04:** PR #277 merged 2026-12-03 as `9d43738a` before verify; verify's punch list (4 wording items) merged as PR #279, `085859a1`. Findings filed: the idea `crop-box-loose-ends` and the entry "Make H14 hold on CI" below.
 - [ ] (not yet written) — [S] **Straighten on the page.** An angle control emitting a
   `rotate` step in `crop-to-fit` mode, ordered before `crop` so a straighten-then-crop is the
   natural flow. Parity rows within STAGE-059's stated bound. Waits for STAGE-059.
@@ -240,8 +241,14 @@ In build order.
   SPEC-161's frame) but asserts nothing, so this stage's "stays inside its size gate" criterion has
   no gate for the bundle the page actually loads. Add a slim baseline and tolerance, or say in the
   Success Criteria that the full build's gate stands in for it. Found at SPEC-161's frame.
+- [ ] (not yet written) — [S] **Make H14 hold on CI.** H14 ("a copy that lands inside the debounce is not shown")
+  asserts the make took under 200 ms. `took` runs from the page posting `make` to the button reading idle and
+  enabled, so it is the worker's PNG encode plus the round trip. CI read 234, 241, 241, 181 and 143 ms; the Mac
+  reads 102–126 ms. Measure the reply's `r.ms` against `took` on CI first. The row really tests order (the reply
+  lands before the debounced preview), so asserting that order may beat a time bound; SPEC-166 named a smaller
+  copy as the fallback. Found at SPEC-167's build and verify.
 
-**Count:** 7 resolved (6 shipped specs, 1 folded) / 1 active / 3 pending — re-derived 2026-12-02 at SPEC-167's frame, over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (6), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (1) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (3)
+**Count:** 8 resolved (7 shipped specs, 1 folded) / 0 active / 4 pending — re-derived 2026-12-04 at SPEC-167's ship, over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (7), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (0) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (4)
 
 ## Design Notes
 

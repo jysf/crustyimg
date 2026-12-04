@@ -29,6 +29,7 @@ Cycle prompts live in `prompts/SPEC-167-<cycle>.md`.
   1 failed, H14 only (241 ms, also red on #278's `main` code). Final head `19314987`: every leg green, H14 181 ms.
   Build $6.32 (measured at the last turn, last record per id; ship re-prices it at max `output_tokens`).
   **Merged 2026-12-03 15:49 UTC as `9d43738a` (squash), before verify.** The PR was marked ready 18 s earlier.
+- [x] **merge** (2026-12-03, maintainer) — PR #277 as 9d43738a (squash), head 19314987, before verify.
 - [x] **verify** (2026-12-03, `prompts/SPEC-167-verify.md`, Opus; `just wt verify/spec-167 -- --model opus`):
   after the merge, on `main` at `dfdb8a7d`. **PUNCH LIST, 4 items, all wording** (no re-verify): an orphan comment
   at `edit.css:388` for a rule the prototype dropped; M31 was an identical copy, not a mutant (the real removal,
@@ -44,4 +45,5 @@ Cycle prompts live in `prompts/SPEC-167-<cycle>.md`.
   blocks equal the harness (empty diffs). Left for ship: the `CI_SNAPSHOT` placeholder in "Punch list (verify)",
   and Deviations' M31 line. Self-reported $0.79 over 19 messages, measured early; the whole transcript is 32
   messages, 2,608,263 tokens, **$1.22** (orchestrator re-priced, max output per id). Ship records $1.22.
-- [ ] **ship**
+- [x] **merge** (2026-12-04, maintainer) — PR #279 as 085859a1, head 3120572b.
+- [x] **ship** (2026-12-04, `prompts/SPEC-167-ship.md`, Sonnet): merges `9d43738a` (#277, 2026-12-03) and `085859a1` (#279, 2026-12-04). Corrected the spec (ACs ticked, M31, the scrollbar deviation, Build Completion), filed the idea `crop-box-loose-ends` and the STAGE-060 entry "Make H14 hold on CI", wrote the reflection, re-measured build, verify and the punch list. Spec total $45.72 over six sessions (frame $9.36, design $17.81, build $6.49, verify $9.96, punch list $1.22, ship $0.88).
