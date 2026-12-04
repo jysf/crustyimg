@@ -293,6 +293,45 @@ const WATCH = `(() => {
   new MutationObserver(note).observe(b, { attributes: true, childList: true, characterData: true, subtree: true });
 })()`;
 
+/// Record each message the page posts to the worker (its type and id) and each reply (its id),
+/// with the time, in order. It wraps the render counter's wrapper, so every count is unchanged. The
+/// first post adds a reply listener beside the page's own.
+const ORDER = `(() => {
+  window.__posts = [];
+  window.__replies = [];
+  const inner = Worker.prototype.postMessage;
+  let listening = false;
+  Worker.prototype.postMessage = function (m, ...rest) {
+    if (!listening) {
+      listening = true;
+      this.addEventListener("message", (e) => window.__replies.push({ id: e.data?.id, at: performance.now() }));
+    }
+    window.__posts.push({ type: m?.type, id: m?.id, at: performance.now() });
+    return inner.call(this, m, ...rest);
+  };
+})()`;
+
+/// Whether the make's reply landed before the debounced preview's plan: the first plan posted after
+/// the make (Make's own plan is posted before it). Times are from the make's post. Returns
+/// { problem: null, margin, took } when it did, else { problem }.
+async function replyBeforePlan() {
+  const { posts, replies } = await read("({ posts: window.__posts, replies: window.__replies })");
+  const i = posts.findIndex((p) => p.type === "make");
+  if (i === -1) return { problem: "no make was posted" };
+  const make = posts[i];
+  const reply = replies.find((r) => r.id === make.id);
+  const plan = posts.slice(i + 1).find((p) => p.type === "plan");
+  const at = (x) => Math.round(x.at - make.at);
+  if (!reply) return { problem: "the copy's reply never came back" };
+  if (!plan) return { problem: "no plan was posted after the make, so no debounced preview ran" };
+  if (reply.at >= plan.at) {
+    return {
+      problem: `the copy's reply landed at +${at(reply)} ms, after the debounced preview's plan at +${at(plan)} ms, so the row did not test the window before the preview's debounce`,
+    };
+  }
+  return { problem: null, margin: Math.round(plan.at - reply.at), took: at(reply) };
+}
+
 const watched = async () => (await read("window.__states")).map((x) => x.state);
 const journey = (states) => states.filter((st, i) => i === 0 || st !== states[i - 1]).join(" > ");
 
@@ -660,30 +699,27 @@ async function run(args, chromePath) {
     await settle("the JPEG copy to end on W", 1);
     row("H13 a JPEG copy made from an earlier form is not shown", await dropped('{"load":1,"preview":2,"make":1}'));
 
-    // H14 a PNG copy at 400 px is made in about 110 ms, so its reply lands before the 200 ms
-    // debounce has run the preview for a change made as it began. The row fails if the copy took
-    // 200 ms or more: then it did not test that window.
-    await openW("H14");
+    // H14 a copy whose reply lands while the preview's debounce is still waiting is not shown. The
+    // size changes as the make is sent, and the preview for that change starts 200 ms later. T at
+    // 400 px as a PNG (16 × 400) is made in a few tens of milliseconds, so its reply comes back first.
+    // The row fails unless the reply landed before the debounced preview posted its plan: otherwise
+    // it did not test that window.
+    await openPhoto("T", "H14");
     await read(setControl("format", "png"));
     await read(setControl("size", "400"));
     await waitFor(
       `window.__renders.preview === 2 && ${byId("busy")}.hidden && !${byId("make")}.disabled`,
-      "the preview at 400 px on W",
+      "the preview at 400 px on T",
     );
-    await read(WATCH);
+    await read(ORDER);
     await afterPost("make", 0, setControl("size", "800"));
     await read(CLICK_MAKE);
-    await settle("the PNG copy to end on W", 1);
-    let problem = await dropped('{"load":1,"preview":3,"make":1}');
-    const hookAt = await read("window.__hookAt");
-    const back = (await read("window.__states")).find((x) => x.at > hookAt && x.state === "idle+enabled");
-    const took = back ? back.at - hookAt : null;
-    if (took === null || took >= 200) {
-      const slow = `the make took ${took === null ? "an unknown time" : `${Math.round(took)} ms`}, not under 200 ms, so the row did not test the window before the preview's debounce`;
-      problem = problem ? `${problem}; ${slow}` : slow;
-    }
+    await settle("the PNG copy to end on T", 1);
+    const dropped14 = await dropped('{"load":1,"preview":3,"make":1}');
+    const order = await replyBeforePlan();
+    const problem = [dropped14, order.problem].filter((p) => p !== null).join("; ") || null;
     row(
-      `H14 a copy that lands inside the debounce is not shown${problem === null ? ` (the make took ${Math.round(took)} ms)` : ""}`,
+      `H14 a copy that lands inside the debounce is not shown${problem === null ? ` (the reply landed ${order.margin} ms before the debounced preview's plan; the make took ${order.took} ms)` : ""}`,
       problem,
     );
 
