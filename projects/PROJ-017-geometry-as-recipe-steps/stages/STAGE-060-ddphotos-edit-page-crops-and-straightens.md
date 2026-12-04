@@ -241,7 +241,7 @@ In build order.
   SPEC-161's frame) but asserts nothing, so this stage's "stays inside its size gate" criterion has
   no gate for the bundle the page actually loads. Add a slim baseline and tolerance, or say in the
   Success Criteria that the full build's gate stands in for it. Found at SPEC-161's frame.
-- [ ] **SPEC-168** (framed 2026-12-04) — [S] **Make H14 hold on CI.** H14 ("a copy that lands inside the debounce is not shown")
+- [ ] **SPEC-168** (designed 2026-12-04) — [S] **Make H14 hold on CI.** H14 ("a copy that lands inside the debounce is not shown")
   asserts the make took under 200 ms. `took` runs from the page posting `make` to the button reading idle and
   enabled, so it is the worker's PNG encode plus the round trip. CI read 234, 241, 241, 181 and 143 ms; the Mac
   reads 102–126 ms. Measure the reply's `r.ms` against `took` on CI first. The row really tests order (the reply

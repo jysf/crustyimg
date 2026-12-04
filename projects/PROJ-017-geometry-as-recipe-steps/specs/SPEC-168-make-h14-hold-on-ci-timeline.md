@@ -12,7 +12,10 @@ Cycle prompts live in `prompts/SPEC-168-<cycle>.md`.
   193–201 ms, margin −1 to 8 ms). Recommended: H14 on T at 400 px PNG with an order guard (reply before the
   debounced plan), margin 172–178 ms on CI; M7b red and a slow copy red, driven. Three maintainer questions.
   **Ruled 2026-12-04:** (d) with (b)'s guard (T at 400 px PNG, order not time); a separate design cycle; keep H14.
-- [ ] **design** (`prompts/SPEC-168-design.md`, Opus; `just wt docs/spec-168-design -- --model opus`)
-- [ ] **build**
+- [x] **design** (`prompts/SPEC-168-design.md`, Opus, 2026-12-04): H14 on T via `openPhoto`, an injected `ORDER`
+  post/reply log (COUNTER untouched), guard = reply before the first `plan` posted after the make. Mac margin
+  182–189 ms over 14 runs (W: 97–100). Driven: M7/M7b/M7e, late reply, guard removed, wrong plan, no plan,
+  stale document; 58/0 plain and behind the 1,500 ms body. Sonnet build.
+- [ ] **build** (`prompts/SPEC-168-build.md`, Sonnet)
 - [ ] **verify**
 - [ ] **ship**

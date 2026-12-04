@@ -7,7 +7,7 @@
 task:
   id: SPEC-168
   type: bug                        # epic | story | task | bug | chore
-  cycle: design  # frame | design | build | verify | ship
+  cycle: build  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: S                    # S | M | L  (L means split it)
@@ -20,7 +20,7 @@ repo:
 
 agents:
   architect: claude-opus-4-7
-  implementer: claude-opus-4-7     # usually same Claude, different session
+  implementer: claude-sonnet-5-5   # usually same Claude, different session
   created_at: 2026-12-04
 
 references:
@@ -223,83 +223,397 @@ prototype, three driven controls and CI margins already in hand.
 2. **A separate design cycle** (Opus), then a Sonnet build. Not folded.
 3. **Keep H14.**
 
+## Design
+
+*Design cycle, 2026-12-04 (Opus). Every number and message below was read off a run on a scratch copy of the
+harness (laid out as the repo: `tests/` holding the copy and `ddphotos_parity.mjs`, with `scripts`, `integrations`
+and `tests/fixtures` linked to the worktree) and, for page mutants, a scratch copy of `integrations/ddphotos/edit`
+through `DDPHOTOS_EDIT_DIR`. `main` at `bf19f6a8`; slim wasm built from it into the scratchpad. `git status
+--porcelain` read 0 lines throughout. Each mutant copy was checked against its original with `cmp` and a byte
+count before its run was read; one attempt that came out identical was caught that way, discarded and redone.*
+
+### The six calls
+
+1. **How the harness records the two times: a new injected script, `ORDER`, beside `WATCH`, read in H14's
+   document only.** It wraps `Worker.prototype.postMessage` (over the counter's wrapper) and logs every post as
+   `{ type, id, at }` into `window.__posts`; on its first post it adds a `message` listener to the worker, beside
+   the page's own `onmessage`, that logs each reply as `{ id, at }` into `window.__replies`. A helper,
+   `replyBeforePlan()`, reads both. `afterPost` is unchanged (it still wraps on top and still writes
+   `__hookAt`), and **`COUNTER` gets nothing**: `ORDER` is installed after the preview at 400 px, in H14's own
+   document, and every later row opens a new document. Evidence that no other literal moved: the prototype reads
+   `ddphotos-page: 58 rows, 0 failed`, so `LOADED`, every renders literal (H14's own
+   `{"load":1,"preview":3,"make":1}` included) and the `__plans` counts read as on `main`.
+2. **How H14 opens T: `openPhoto("T", "H14")`.** It already proves the URL, a fresh counter (`LOADED`),
+   `#cli-size` = `64 × 1600` and `clientWidth === 1200`. No T variant of `openW` is added. Driven: with the
+   navigation skipped (mutant HN below) the run stops at H14 with `H14: not T's fresh document: {..."photo=1"...}`.
+3. **The row's text: the pass line prints both the margin and the make time, on one line.** The margin is the
+   guard; the make time keeps SPEC-167's AC15 (a time on a pass) and shows how far a runner is from the bound.
+   - Pass: `H14 a copy that lands inside the debounce is not shown (the reply landed <margin> ms before the debounced preview's plan; the make took <took> ms)`.
+   - Fail, late reply: `the copy's reply landed at +<reply> ms, after the debounced preview's plan at +<plan> ms, so the row did not test the window before the preview's debounce`.
+   - Fail, no plan after the make: `no plan was posted after the make, so no debounced preview ran`.
+   - Fail, no reply logged: `the copy's reply never came back`.
+   - Fail, no make logged: `no make was posted`.
+   - `dropped()`'s own messages are unchanged and come first, joined with `; `.
+   - All times are from the make's post, on the page's clock (`performance.now()`), rounded to the millisecond;
+     `<margin>` is plan − reply and `<took>` is reply − make post.
+4. **"The debounced preview's plan" is the first `plan` posted after the `make`, by position in the post log.**
+   The size change (`afterPost("make", 0, setControl("size", "800"))`) fires the form's `input` listener, which
+   calls `schedulePreview`; 200 ms later `runPreview` bumps `previewSeq` and calls `readEdit`, which posts that
+   `plan`. Make's own plan can't be taken for it: `makeCopy` awaits `readEdit()` (Make's plan and its reply)
+   before it posts the `make`, so Make's plan is always before the make in the log. The earlier previews' plans
+   are before `ORDER` is installed. Position, not `at`, decides "after", so a tie in time can't pick Make's plan.
+   Driven: pointing the guard at Make's own plan (HW) turns the fixed page red.
+5. **The comment above H14:**
+   ```
+   // H14 a copy whose reply lands while the preview's debounce is still waiting is not shown. The
+   // size changes as the make is sent, and the preview for that change starts 200 ms later. T at
+   // 400 px as a PNG (16 × 400) is made in a few tens of milliseconds, so its reply comes back first.
+   // The row fails unless the reply landed before the debounced preview posted its plan: otherwise
+   // it did not test that window.
+   ```
+   No spec, DEC or project id. "200 ms" is the page's debounce, which the row no longer asserts on.
+6. **Size of the build: [S], `claude-sonnet-5-5`.** One helper pair and one block, pasted; the controls are
+   scripted edits with their expected lines below. Nothing is left to decide.
+
+### The change, exactly as the build pastes it
+
+In `tests/ddphotos_page.mjs`, insert this immediately **before** the line
+`const watched = async () => (await read("window.__states")).map((x) => x.state);` (after `WATCH`):
+
+```js
+/// Record each message the page posts to the worker (its type and id) and each reply (its id),
+/// with the time, in order. It wraps the render counter's wrapper, so every count is unchanged. The
+/// first post adds a reply listener beside the page's own.
+const ORDER = `(() => {
+  window.__posts = [];
+  window.__replies = [];
+  const inner = Worker.prototype.postMessage;
+  let listening = false;
+  Worker.prototype.postMessage = function (m, ...rest) {
+    if (!listening) {
+      listening = true;
+      this.addEventListener("message", (e) => window.__replies.push({ id: e.data?.id, at: performance.now() }));
+    }
+    window.__posts.push({ type: m?.type, id: m?.id, at: performance.now() });
+    return inner.call(this, m, ...rest);
+  };
+})()`;
+
+/// Whether the make's reply landed before the debounced preview's plan: the first plan posted after
+/// the make (Make's own plan is posted before it). Times are from the make's post. Returns
+/// { problem: null, margin, took } when it did, else { problem }.
+async function replyBeforePlan() {
+  const { posts, replies } = await read("({ posts: window.__posts, replies: window.__replies })");
+  const i = posts.findIndex((p) => p.type === "make");
+  if (i === -1) return { problem: "no make was posted" };
+  const make = posts[i];
+  const reply = replies.find((r) => r.id === make.id);
+  const plan = posts.slice(i + 1).find((p) => p.type === "plan");
+  const at = (x) => Math.round(x.at - make.at);
+  if (!reply) return { problem: "the copy's reply never came back" };
+  if (!plan) return { problem: "no plan was posted after the make, so no debounced preview ran" };
+  if (reply.at >= plan.at) {
+    return {
+      problem: `the copy's reply landed at +${at(reply)} ms, after the debounced preview's plan at +${at(plan)} ms, so the row did not test the window before the preview's debounce`,
+    };
+  }
+  return { problem: null, margin: Math.round(plan.at - reply.at), took: at(reply) };
+}
+```
+
+Replace H14's block — from `    // H14 a PNG copy at 400 px is made in about 110 ms, so its reply lands before the 200 ms`
+through the `row(` call that ends `      problem,\n    );` just before `    // H20 a format change schedules no
+preview` — with:
+
+```js
+    // H14 a copy whose reply lands while the preview's debounce is still waiting is not shown. The
+    // size changes as the make is sent, and the preview for that change starts 200 ms later. T at
+    // 400 px as a PNG (16 × 400) is made in a few tens of milliseconds, so its reply comes back first.
+    // The row fails unless the reply landed before the debounced preview posted its plan: otherwise
+    // it did not test that window.
+    await openPhoto("T", "H14");
+    await read(setControl("format", "png"));
+    await read(setControl("size", "400"));
+    await waitFor(
+      `window.__renders.preview === 2 && ${byId("busy")}.hidden && !${byId("make")}.disabled`,
+      "the preview at 400 px on T",
+    );
+    await read(ORDER);
+    await afterPost("make", 0, setControl("size", "800"));
+    await read(CLICK_MAKE);
+    await settle("the PNG copy to end on T", 1);
+    const dropped14 = await dropped('{"load":1,"preview":3,"make":1}');
+    const order = await replyBeforePlan();
+    const problem = [dropped14, order.problem].filter((p) => p !== null).join("; ") || null;
+    row(
+      `H14 a copy that lands inside the debounce is not shown${problem === null ? ` (the reply landed ${order.margin} ms before the debounced preview's plan; the make took ${order.took} ms)` : ""}`,
+      problem,
+    );
+```
+
+Nothing else in the file changes: `WATCH` stays (H12/H15 and H19 use it), `afterPost` stays, and the header
+comment already names `afterPost` and `WATCH` generically. The whole diff against `main` is two hunks, 50 lines added and
+16 removed: the 39-line helper, and H14's comment and block rewritten in place.
+
+### Frame claims, re-driven
+
+- **T's margin on the Mac.** 12 runs of the fixed row in a loop (scratch probe: the block run 12 times after H1),
+  plus 2 whole-check runs: margin 182–189 ms, make 12–20 ms, 14 of 14 PASS. Loop lines read
+  `PASS H14 ... (the reply landed 185 ms before the debounced preview's plan; the make took 18 ms)` and so on
+  (185/18, 188/15, 184/18, 184/18, 182/20, 183/19, 186/15, 185/17, 182/20, 186/16, 186/16, 184/17); whole check
+  189/12 and, behind the delayed body, 186/15. The frame's 12–23 ms and 180–190 ms over 5 runs hold.
+- **M7b on T is red**, message identical to the frame's:
+  `FAIL H14 a copy that lands inside the debounce is not shown: the result shows "16 × 400 · PNG · 9 KB · similarity 100.0 / 100 · 0.0 s"; the note is null`.
+- **The guard turns a late reply red** (H14 forced onto W at 1600 px PNG, mutant HL). Page:
+  `...: the copy's reply landed at +882 ms, after the debounced preview's plan at +202 ms, so the row did not test the window before the preview's debounce`.
+  Under M7b: `+890 ms ... +201 ms`, same text. The frame read +904/+202 and +916/+202; the timing differs by run,
+  the message does not.
+- **The CI margin, 172–178 ms (make 22–29 ms)**, is not re-runnable here. Source: probe PR #280 (closed), run
+  47368496776, job 145164803330, read with `gh run view 47368496776 --log --job 145164803330`. Its second block of
+  ten lines reads `PROBE H14 #1 took=22 ... order-margin=178` through `#10 took=29 ... order-margin=172`; the
+  first block (W, today's row) `took=193`–`201`, `order-margin=-1` to `8`; the real row on that job read
+  `PASS ... (the make took 192 ms)`.
+- **"H14 is the only row that drives DEC-120 rule 1's window": agreed**, after reading H12, H13, H16, H17, H20,
+  and also C4, H22 and H23 (today's M7b red set has seven rows, not the frame's four; C4, H22 and H23 were added by
+  SPEC-167). H12/H13: the reply lands seconds after the debounced preview (AVIF 1.7 s, JPEG 5–6 s). H16, H22,
+  H23: the change lands during Make's own **plan**; nothing is made. H20: a format change, which schedules no
+  preview. H17 and C4: controls whose copy is for the form on screen; they go red under M7b only because the
+  preview or Done bumps `previewSeq` during the make. No other row's **make reply** lands between a
+  preview-scheduling input and the debounced preview.
+- **Trap 22 on T holds**: HN below stops the run at H14 before any poll is read.
+
+### Coverage map (the guard's clauses × the inputs that reach them)
+
+- **Reply before the debounced plan** (the fixed page): PASS, 14 of 14 runs.
+- **Reply after the debounced plan**: HL, driven on the page and under M7b, red with the late-reply message.
+- **No plan after the make** (the size change removed from `afterPost`, so nothing schedules a preview): HP,
+  driven, red.
+- **The wrong plan chosen** (Make's own): HW, driven, red.
+- **No make posted / no reply logged**: not driven, and unreachable as a row message: `settle` waits for
+  `__renders.make === 1` and the button reading "Make the copy" (which follows the reply), so either case stops
+  the run there with `timed out waiting for the PNG copy to end on T` before the guard is read.
+- **Reply and plan at the same instant**: counted as late (`>=`). Not driven; the clock is sub-millisecond, and a
+  tie would read as a red naming both times, not as a false green.
+- **Between steps:** `ORDER` is installed after the preview at 400 px is idle, so the first post it logs is
+  Make's plan; its listener is attached on that post, before any reply it needs. The next observer is H20, which
+  opens a new document; every later row is green on the prototype, so nothing leaks.
+- **The document H14 reads**: HN, driven (stale W document), stops.
+
+### Mutation table (whole page check, fixed harness unless named)
+
+Page mutants are scratch copies of `integrations/ddphotos/edit` run through `DDPHOTOS_EDIT_DIR`; harness mutants
+are scratch copies of the prototype. Each edit was applied by a script that requires exactly one match, then
+checked with `cmp` and a byte count (shown) before the run was read.
+
+- **M7, no generation check** (`edit.js`: both `if (generation !== formGeneration) {` lines, after the plan and
+  after the make, become `if (false) {`; 24742 → 24694 bytes). Red, 7: H12, H13, H14, H20, H16, H22, H23
+  (`58 rows, 7 failed`). H14: `the result shows "16 × 400 · PNG · 9 KB · similarity 100.0 / 100 · 0.0 s"; the note is null`.
+  Today's harness on the same copy: the same 7, H14 reading `"400 × 268 · PNG · 88 KB · similarity 100.0 / 100 · 0.1 s"`.
+  Against SPEC-166's M7 (H12, H13, H14, H20, H16): H22 and H23 are SPEC-167's rows; nothing else moved.
+- **M7b, `previewSeq` in place of the generation** (`const generation = formGeneration;` → `const generation =
+  previewSeq;`, and both checks compare `previewSeq`; 24742 → 24730 bytes). Red, 7: H14, H20, H16, H17, C4, H22,
+  H23. H14 as M7's. Today's harness: the same 7 (H14 at `400 × 268`). Against SPEC-166's (H14, H20, H16, H17): C4,
+  H22, H23 are SPEC-167's rows. H14 stays red on T: what moved is its photo, not its red.
+- **M7e, a dropped reply shows no note** (the after-make check becomes `if (generation !== formGeneration)
+  return;`; 24742 → 24578 bytes). Red, 4: H12, H13, H14, H20, each `the note is null`. Today's harness and
+  SPEC-166: the same 4.
+- **HL, a late reply** (harness: `openPhoto("T", "H14")` → `openPhoto("W", "H14")` and H14's
+  `setControl("size", "400")` → `"1600"`; 81226 → 81227 bytes). Page: red, H14 only:
+  `the copy's reply landed at +882 ms, after the debounced preview's plan at +202 ms, so the row did not test the window before the preview's debounce`.
+  Under M7b: H14 (`+890 ms`, `+201 ms`) and M7b's other six.
+- **HGL, the guard removed, with a late reply** (HL plus `const problem = [dropped14, order.problem].filter` →
+  `const problem = [dropped14].filter`; 81226 → 81212 bytes). Page: **green**, 58 rows 0 failed. Under M7b: H14
+  **PASS** (the plan has bumped `previewSeq` before the reply, so the drop looks right), six red (H20, H16, H17, C4,
+  H22, H23). This is why the guard exists: on a slow copy, M7b escapes H14 without it.
+- **HW, the guard compares against Make's own plan** (`const plan = posts.slice(i + 1).find((p) => p.type ===
+  "plan");` → `const plan = posts.slice(0, i).findLast((p) => p.type === "plan");`; 81226 → 81229 bytes). Page:
+  red, H14 only: `the copy's reply landed at +13 ms, after the debounced preview's plan at +0 ms, so the row did not test the window before the preview's debounce`.
+- **HP, no change at the make** (`afterPost("make", 0, setControl("size", "800"))` → `afterPost("make", 0,
+  "")`; 81226 → 81203 bytes). Page: red, H14 only:
+  `the result shows "16 × 400 · PNG · 9 KB · similarity 100.0 / 100 · 0.0 s"; the note is null; renders {"load":1,"preview":2,"make":1}, expected {"load":1,"preview":3,"make":1}; no plan was posted after the make, so no debounced preview ran`.
+- **HN, a stale document** (`await openPhoto("T", "H14");` → `{ const realOpen = open; open = async () => {};
+  try { await openPhoto("T", "H14"); } finally { open = realOpen; } }`; 81226 → 81313 bytes). The run stops:
+  `FAIL H14: not T's fresh document: {"href":"http://127.0.0.1:<port>/edit/index.html?album=test&photo=1","renders":"{\"load\":1,\"preview\":2,\"make\":1}","size":"1600 × 1071"}`,
+  `ddphotos-page: 13 rows, 1 failed`.
+- **HWW, the row back on W** (`openPhoto("T", "H14")` → `openPhoto("W", "H14")` only; same byte count, `cmp`
+  differs). Not a red: a measurement. 10 runs in the loop probe: margin 97–100 ms, make 102–104 ms, against T's
+  182–189 ms and 12–20 ms. On CI (job 145164803330) W's margin was −1 to 8 ms against T's 172–178 ms. W loses about
+  85 ms of margin on the Mac and about 170 ms on CI.
+
+### The whole page check
+
+- Prototype, on the page: `ddphotos-page: 58 rows, 0 failed`, 87 s; H14
+  `PASS H14 a copy that lands inside the debounce is not shown (the reply landed 189 ms before the debounced preview's plan; the make took 12 ms)`.
+- Behind a scratch `serve.mjs` that flushes headers and holds every `.html` body 1,500 ms (measured: headers at
+  8 ms, body at 1512 ms): `ddphotos-page: 58 rows, 0 failed`, 154 s; H14 186/15.
+- Today's harness on the page, for comparison: 58 rows, 0 failed, H14 `(the make took 108 ms)`.
+- Today's row on CI, red: run 47128672113, job 144332117243 (PR #278, a `Cargo.lock`-only change):
+  `FAIL H14 a copy that lands inside the debounce is not shown: the make took 241 ms, not under 200 ms, so the row did not test the window before the preview's debounce`.
+
+### What this change makes false (swept)
+
+`/usr/bin/grep -rn -E 'H14' decisions docs guidance integrations/ddphotos README.md` and
+`/usr/bin/grep -rn -E 'under 200|110 ms|make took' tests/*.mjs decisions guidance docs`: the only hits that
+state the old row are H14's own comment and messages in `tests/ddphotos_page.mjs` (lines 663, 682, 686), which
+the change replaces. DEC-120 names H14 only by number (rule 5) and its alternatives' "a PNG copy at 400 px" is
+a past driving, still true. No DEC, doc or other comment changes.
+
 ## Inputs
 
-- **Files to read:** `path/to/file.ext` — why
-- **External APIs:** <name, docs link, auth>
-- **Related code paths:** `src/some/module/`
+- **Files to read:** `tests/ddphotos_page.mjs` (`COUNTER`, `afterPost`, `WATCH`, `settle`, `dropped`,
+  `openPhoto`, H12–H23); `integrations/ddphotos/edit/edit.js` (`schedulePreview`, `runPreview`, `makeCopy`, the
+  form's `input` listener); `integrations/ddphotos/edit/worker.js` (`make`); DEC-120.
+- **External APIs:** none.
+- **Related code paths:** `scripts/serve.mjs` and `scripts/lib/chrome.mjs` (read only, for the delayed-body control).
 
 ## Outputs
 
-- **Files created:** `path/to/new.ext` — purpose
-- **Files modified:** `path/to/existing.ext` — what changes
-- **New exports:** <names and signatures>
-- **Database changes:** <migrations>
+- **Files modified:** `tests/ddphotos_page.mjs` — `ORDER` and `replyBeforePlan()` added after `WATCH`; H14's
+  comment and block replaced (T at 400 px PNG, order guard, new pass line).
+- **Files modified:** this spec (Build Completion, cost) and its timeline.
+- **Unchanged (the diff must not list them):** `integrations/ddphotos/edit/*` (`edit.js`, `worker.js`,
+  `index.html`, `edit.css`, `recipe.js`), `tests/ddphotos_parity.mjs`, `scripts/*`, `.github/workflows/*`,
+  `justfile`, DEC-120 and every other DEC, `CHANGELOG.md`.
+- **New exports:** none. **Database changes:** none.
 
 ## Acceptance Criteria
 
-Testable outcomes. Cover happy path, error cases, edge cases.
-
-- [ ] Criterion 1 (testable)
-- [ ] Criterion 2 (testable)
+- [ ] **AC1 H14 passes on the Mac with its margin.** `just ddphotos-page` (or `node tests/ddphotos_page.mjs --pkg
+  <slim pkg>`) reads `ddphotos-page: 58 rows, 0 failed`, and H14's line is
+  `PASS H14 a copy that lands inside the debounce is not shown (the reply landed <m> ms before the debounced preview's plan; the make took <t> ms)`.
+  Evidence: the line pasted. Design read m = 182–189, t = 12–20.
+- [ ] **AC2 H14 passes on CI with its margin printed**, on every CI run of the build PR's `ddphotos page parity`
+  job. Evidence: each run's H14 line pasted with its run and job id. Expected about 170 ms margin; a margin under
+  100 ms is reported as a finding, not passed silently.
+- [ ] **AC3 the guard is red on a late reply.** HL on the page: `FAIL H14 ...: the copy's reply landed at +<r> ms,
+  after the debounced preview's plan at +<p> ms, so the row did not test the window before the preview's debounce`,
+  H14 the only red. Evidence: the line and the summary pasted, the copy's `cmp`/byte count shown.
+- [ ] **AC4 M7b is red on T.** M7b through `DDPHOTOS_EDIT_DIR`: H14 reads
+  `the result shows "16 × 400 · PNG · 9 KB · similarity 100.0 / 100 · 0.0 s"; the note is null`, and the red set
+  is H14, H20, H16, H17, C4, H22, H23. Evidence: the FAIL lines pasted.
+- [ ] **AC5 the guard is what catches a slow M7b, and it reads the right plan.** HGL under M7b leaves H14 PASS
+  (the other six red); HW on the page turns H14 red with `... at +<r> ms, after the debounced preview's plan at
+  +0 ms ...` (or a small negative). Evidence: both lines pasted.
+- [ ] **AC6 trap 22 holds.** HN stops the run with `FAIL H14: not T's fresh document: ...`; and the whole check
+  behind a 1,500 ms delayed body reads `58 rows, 0 failed`. Evidence: both pasted, with the measured header and
+  body times.
+- [ ] **AC7 the other 57 rows are unchanged.** `git diff origin/main -- tests/ddphotos_page.mjs` touches only the
+  inserted helper and H14's comment and block; every other row's name and literal is byte-identical; the run
+  reads 58 rows. Evidence: the diff's hunk headers (two hunks).
+- [ ] **AC8 parity unchanged.** `tests/ddphotos_parity.mjs` is not in the diff, and the CI job's parity summary
+  line reads as on `main`. Evidence: both lines pasted.
+- [ ] **AC9 no page file changed.** `git diff --name-only origin/main...HEAD` lists only `tests/ddphotos_page.mjs`
+  and files under `projects/PROJ-017-geometry-as-recipe-steps/specs/`. Evidence: the list pasted.
+- [ ] **AC10 the comment is plain.** H14's comment is the one in Design call 5, with no spec, DEC or project id.
+  Evidence: `/usr/bin/grep -n -E 'SPEC-|DEC-|PROJ-' tests/ddphotos_page.mjs` shows no new line.
 
 ## Failing Tests
 
-Written during **design**, BEFORE build. The implementer's job in
-**build** is to make these pass.
+The page is correct today, so the fixed row passes on it. The red-first evidence is three reds, each with the
+command that produces it and its first FAIL line:
 
-- **`path/to/test.file`**
-  - `"test description 1"` — asserts: ...
+- **`tests/ddphotos_page.mjs`**
+  - `"H14 a copy that lands inside the debounce is not shown"` — asserts: the copy is dropped
+    (`{"load":1,"preview":3,"make":1}`, the stale-copy note, Make back), **and** the make's reply landed before
+    the first `plan` posted after the make.
+  - **Red 1, today's row on CI** (before the change; not reproducible on the Mac, where it reads ~108 ms):
+    `gh run view 47128672113 --log --job 144332117243` →
+    `FAIL H14 a copy that lands inside the debounce is not shown: the make took 241 ms, not under 200 ms, so the row did not test the window before the preview's debounce`.
+  - **Red 2, the new guard on a late reply** (after pasting; scratch copy with HL's two edits):
+    `node <scratch>/tests/ddphotos_page.mjs --pkg <slim pkg>` → first FAIL line
+    `FAIL H14 a copy that lands inside the debounce is not shown: the copy's reply landed at +8xx ms, after the debounced preview's plan at +20x ms, so the row did not test the window before the preview's debounce`.
+  - **Red 3, M7b on T** (after pasting; the real harness, page copy with M7b's three edits):
+    `DDPHOTOS_EDIT_DIR=<scratch edit copy> node tests/ddphotos_page.mjs --pkg <slim pkg>` → first FAIL line
+    `FAIL H14 a copy that lands inside the debounce is not shown: the result shows "16 × 400 · PNG · 9 KB · similarity 100.0 / 100 · 0.0 s"; the note is null`.
+  - Then green: the real harness, no override: `ddphotos-page: 58 rows, 0 failed`.
 
 ## Implementation Context
 
-*Read this section (and the files it points to) before starting
-the build cycle. It is the equivalent of a handoff document, folded
-into the spec since there is no separate receiving agent.*
+*Read this section (and the files it points to) before starting the build cycle.*
 
 ### Decisions that apply
 
-- `DEC-NNN` — <one-line summary of why this matters here>
-- `DEC-MMM` — <one-line summary>
+- `DEC-120` — rule 1 (a `make` reply is shown only while its form generation is current) is what H14 guards;
+  rule 5 names H14 among the rows. Unchanged: H14 keeps its name, so rule 5 needs no edit.
 
 ### Constraints that apply
 
-These constraints apply to the paths touched by this task (see
-`/guidance/constraints.yaml` for full text):
-
-- `constraint-id-1` — <one-line summary>
-- `constraint-id-2` — <one-line summary>
+- `one-spec-per-pr` — this build's PR carries SPEC-168 only.
+- DCO: every commit `git commit -s`.
 
 ### Overlap with other open work
 
-Design writes this map from the other work's actual file lists, never from their specs or from
-memory: `gh pr list --state open --json number,title,files` and `git branch -r` (diff each pushed
-feature branch against `main`). Record the date and time it was taken. Open PRs keep changing, so
-the build re-runs both commands at its Step 0 and records any file the map missed.
-
-- `PR #NNN` (`<branch>`) — touches `<file>` that this spec also touches; <how they meet>
-- (or: none, as of <date time>)
+Taken 2026-12-04 12:29 EST: `gh pr list --state open` returned no open PRs; of the 78 remote branches, none
+differs from `main` in `tests/ddphotos_page.mjs`, this spec or STAGE-060 (`git diff --name-only
+origin/main...<branch>` on each). The build re-runs both at its Step 0.
 
 ### Prior related work
 
-- `SPEC-YYY` (shipped) — <one-line summary, if relevant>
-- `PR #NNN` — <link, if relevant>
+- `SPEC-166` (shipped) — wrote H14 and the form generation; its M7, M7b and M7e are the page mutants here.
+- `SPEC-167` (shipped) — printed H14's time on a pass (AC15); added C4, H22, H23 (now in M7b's red set); found
+  H14 red on CI.
+- `PR #280` (closed, unmerged) — the frame's CI probe; run 47368496776, job 145164803330.
+- `PR #278` — today's row red on CI at 241 ms; run 47128672113, job 144332117243.
 
 ### Out of scope (for this spec specifically)
 
-Explicit list of what this spec does NOT include. If any of these feel
-necessary during build, create a new spec rather than expanding this one.
-
-- Any page change: `edit.js`, `worker.js` and `recipe.js` stay as they are (DEC-120; the debounce stays 200 ms).
+- Any page change: `edit.js`, `worker.js`, `index.html`, `edit.css` and `recipe.js` stay as they are (DEC-120;
+  the debounce stays 200 ms).
 - Any other row of the page check, and the scrollbar ruling of 2026-12-03.
 - Skipping H14 on CI, or retrying it until it passes.
-- Holding the page's timer (c2) unless the maintainer picks it over the recommendation.
+- Holding the page's timer (c2): the ruled fallback, not built.
 - Skipping the score for a lossless copy (filed as the idea `edit-page-png-make-scores-a-lossless-copy`).
-- The 28 fixed `sleep`s and H23's 150 ms bound: none can turn the fixed page red on a slow runner (above).
+- The 28 fixed `sleep`s and H23's 150 ms bound: none can turn the fixed page red on a slow runner (Frame).
+- Any DEC edit, CHANGELOG entry, version bump or tag.
 
 ## Notes for the Implementer
 
-Gotchas, style preferences, reuse opportunities.
+- **Paste, don't retype.** The two code blocks under "The change, exactly as the build pastes it" are cut from
+  the file the design ran. Insert the helper before `const watched = ...`; replace H14's block in place. Then
+  `diff` against `main` should show two hunks, 50 lines added and 16 removed.
+- **Order of the build's evidence:** paste; run the real check (AC1); then the three reds of Failing Tests and the
+  controls of AC5 and AC6 on scratch copies; then push and read CI (AC2).
+- **Scratch layout for harness mutants.** H21 spawns `ddphotos_parity.mjs` and `ddphotos_page.mjs` from the
+  harness's own folder, and the harness imports `../scripts/...` and reads `../integrations/...` and
+  `fixtures/`. So each harness mutant lives at `<scratch>/<name>/tests/ddphotos_page.mjs`, with
+  `ddphotos_parity.mjs` copied beside it and `<scratch>/<name>/scripts`, `<scratch>/<name>/integrations` and
+  `<scratch>/<name>/tests/fixtures` linked to the worktree's. For the delayed body, `scripts` is a real copy with
+  `serve.mjs` edited (below).
+- **Apply each edit with a script that requires exactly one match**, then show `cmp` (and a byte count) against
+  the original **before** reading the run. Write the edit's JSON from Python or a file, not zsh `echo`: zsh's
+  `echo` turns `\n` into a newline, the JSON fails to parse, and the copy stays identical (the design hit this
+  once; `cmp` caught it). An identical copy is not a mutant.
+- **The mutant edits, quoted** (each must match once):
+  - M7: `    if (generation !== formGeneration) {\n      // The form changed while the plan` and
+    `      if (generation !== formGeneration) {\n        // The form changed while the copy` → `if (false) {` in
+    each.
+  - M7b: `  const generation = formGeneration;` → `  const generation = previewSeq;`, and the same two lines →
+    `generation !== previewSeq`.
+  - M7e: the five-line after-make block (`if (generation !== formGeneration) {` … `}` around
+    `// The form changed while the copy was encoding`) → `      if (generation !== formGeneration) return;`.
+  - HL: `    await openPhoto("T", "H14");` → `"W"`, and in H14 `await read(setControl("size", "400"));` (the one
+    followed by the wait for `"the preview at 400 px on T"`) → `"1600"`.
+  - HGL: HL plus `const problem = [dropped14, order.problem].filter` → `const problem = [dropped14].filter`.
+  - HW: `const plan = posts.slice(i + 1).find((p) => p.type === "plan");` →
+    `const plan = posts.slice(0, i).findLast((p) => p.type === "plan");`.
+  - HN: `    await openPhoto("T", "H14");` → `    { const realOpen = open; open = async () => {}; try { await
+    openPhoto("T", "H14"); } finally { open = realOpen; } }`.
+  - Delayed body (scratch `serve.mjs`): `    createReadStream(target).pipe(res);\n  });` →
+    `    res.flushHeaders();\n    if (extname(target).toLowerCase() === ".html") setTimeout(() =>
+    createReadStream(target).pipe(res), 1500);\n    else createReadStream(target).pipe(res);\n  });`. Measure it
+    once with a `fetch` (design: headers 8 ms, body 1512 ms).
+- **Temp folders.** Count `/bin/ls -d "$(getconf DARWIN_USER_TEMP_DIR)"ddphotos-*` before the first run (design:
+  0). Run every harness with `TMPDIR` set to an existing scratchpad folder; prove it once with `--keep` (the run
+  prints `fake site kept in <that folder>/ddphotos-page-site-...`); empty it after each run read.
+- **Parallel runs** are fine for red sets (design ran three at a time; T's margin stayed above 180 ms). Run the
+  W measurement (HWW), if repeated, alone.
+- **The slim wasm.** `just ddphotos-page` builds it into `target/ddphotos-parity/`; a build with
+  `CARGO_TARGET_DIR` in the scratchpad (design: ~300 MB) is the other way. Never share a target dir; measure and
+  delete it at the end.
+- **CI:** run `gh pr checks <N> --watch` in the background, never a poll loop. Paste H14's line from every run of
+  the `ddphotos page parity` job (AC2).
+- **Push** in its own plain call; on a refusal, stop and report the exact command.
+- Comments stay plain and behaviour-first, with no spec, DEC or project ids.
 
 ---
 
