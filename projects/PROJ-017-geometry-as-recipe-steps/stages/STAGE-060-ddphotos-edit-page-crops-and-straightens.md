@@ -247,6 +247,7 @@ In build order.
   reads 102–126 ms. Measure the reply's `r.ms` against `took` on CI first. The row really tests order (the reply
   lands before the debounced preview), so asserting that order may beat a time bound; SPEC-166 named a smaller
   copy as the fallback. Found at SPEC-167's build and verify.
+  **Reserved: SPEC-168** (2026-12-04, frame prompt `specs/prompts/SPEC-168-frame.md`).
 
 **Count:** 8 resolved (7 shipped specs, 1 folded) / 0 active / 4 pending — re-derived 2026-12-04 at SPEC-167's ship, over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (7), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (0) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (4)
 
