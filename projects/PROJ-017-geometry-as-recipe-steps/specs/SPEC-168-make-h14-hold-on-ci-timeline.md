@@ -16,6 +16,9 @@ Cycle prompts live in `prompts/SPEC-168-<cycle>.md`.
   post/reply log (COUNTER untouched), guard = reply before the first `plan` posted after the make. Mac margin
   182–189 ms over 14 runs (W: 97–100). Driven: M7/M7b/M7e, late reply, guard removed, wrong plan, no plan,
   stale document; 58/0 plain and behind the 1,500 ms body. Sonnet build.
-- [~] **build** (2026-12-04, `prompts/SPEC-168-build.md`, Sonnet; `just wt test/spec-168-h14-order-guard -- --model sonnet`)
-- [ ] **verify**
+- [x] **build** (2026-12-04, `prompts/SPEC-168-build.md`, Sonnet; `just wt test/spec-168-h14-order-guard -- --model sonnet`)
+  Draft PR #281: code `dee926af`, spec `12175c44`; diff +52 −16 in two hunks. Mac 58/0, H14 186/15 ms; CI run
+  47395362860: H14 margin 178 ms, make 22 ms, 58/0. Every mutant matched the design's table. Build $1.86 at its
+  last turn (the spec's entry says $1.69, measured before the cost commit; ship re-prices).
+- [~] **verify** (2026-12-04, `prompts/SPEC-168-verify.md`, Opus; `just wt verify/spec-168 -- --model opus`)
 - [ ] **ship**
