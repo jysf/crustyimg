@@ -216,6 +216,13 @@ prototype, three driven controls and CI margins already in hand.
    orchestrator agrees. Not merged here.
 3. **Keep H14 though M7b is also caught by H16, H17 and H20?** Recommend keep (above).
 
+### Maintainer rulings (2026-12-04)
+
+1. **(d) with (b)'s guard.** H14 runs on T at 400 px PNG, and its guard is the order the row names: the copy's
+   reply landed before the debounced preview's `plan` was posted. (c2) stays the fallback, not built.
+2. **A separate design cycle** (Opus), then a Sonnet build. Not folded.
+3. **Keep H14.**
+
 ## Inputs
 
 - **Files to read:** `path/to/file.ext` — why
