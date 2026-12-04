@@ -731,3 +731,12 @@ ideas:
     likely_home: "PROJ-017 STAGE-060"
     gate: null
     notes: "Three findings, none a defect. (1) Claim: the size line can queue behind a preview render posted before Crop; it read empty 18 ms after Crop and was right later, because the live plans wait behind that render in the one worker. (2) Claim: the ratio is read at the press, so a window resize mid-drag makes the box lag the pointer (about 11 CSS px in verify's drive). (3) Assert: a drag ended by window blur does not repeat the line in the status region. Verify's optional cleanups, not filed: no row presses 16:9 on a portrait or square photo or Swaps it, no row drives blur mid-drag, some literals lack worked arithmetic (D1's 4:5 box, T3's 264, O4's 1:1), and DEC-120 rule 1's first line is about 170 characters."
+
+  - id: edit-page-png-make-scores-a-lossless-copy
+    title: "The edit page's PNG Make spends about half its time scoring a lossless copy"
+    status: idea
+    source: "2026-12-04 SPEC-168 frame"
+    home: null
+    likely_home: "PROJ-017 STAGE-060"
+    gate: null
+    notes: "Measured on a scratch worker.js on the Mac, W (1600 x 1071) to PNG at 400 px: r.ms 103-106, of which transform 46-48 ms, optimizeDetailed 5 ms, and the rest (about 52 ms) the score against the edit plus info(). A lossless copy scores 100 by construction, so the page could report that without scoring. Not a defect; a page change, so its own ruling. The summary line reads 'similarity 100.0 / 100' today."
