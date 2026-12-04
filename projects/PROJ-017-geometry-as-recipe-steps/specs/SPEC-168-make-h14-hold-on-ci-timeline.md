@@ -16,6 +16,6 @@ Cycle prompts live in `prompts/SPEC-168-<cycle>.md`.
   post/reply log (COUNTER untouched), guard = reply before the first `plan` posted after the make. Mac margin
   182–189 ms over 14 runs (W: 97–100). Driven: M7/M7b/M7e, late reply, guard removed, wrong plan, no plan,
   stale document; 58/0 plain and behind the 1,500 ms body. Sonnet build.
-- [ ] **build** (`prompts/SPEC-168-build.md`, Sonnet)
+- [~] **build** (2026-12-04, `prompts/SPEC-168-build.md`, Sonnet; `just wt test/spec-168-h14-order-guard -- --model sonnet`)
 - [ ] **verify**
 - [ ] **ship**
