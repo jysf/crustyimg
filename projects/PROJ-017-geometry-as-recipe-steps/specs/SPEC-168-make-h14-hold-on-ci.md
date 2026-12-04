@@ -7,7 +7,7 @@
 task:
   id: SPEC-168
   type: bug                        # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: S                    # S | M | L  (L means split it)
@@ -69,6 +69,19 @@ cost:
       estimated_usd: 6.31
       rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
       note: "Measured at the last turn after the design push (95a0a66f), from the session JSONL found by content, deduped by message.id (max output_tokens); 60 messages, all claude-opus-5-5, no subagents. Excludes this cost commit's own turn."
+    - cycle: build
+      date: 2026-12-04
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 3807259
+      tokens_breakdown:
+        input: 80
+        cache_creation: 92300
+        cache_read: 3699292
+        output: 15587
+      estimated_usd: 1.69
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured at the last turn after the code push and CI read (head dee926af), from the session JSONL found by content, deduped by message.id (max output_tokens); 40 messages, all claude-sonnet-5-5, no subagents. Excludes this cost commit's own turns."
   totals:
     tokens_total: 0
     estimated_usd: 0
@@ -491,33 +504,33 @@ a past driving, still true. No DEC, doc or other comment changes.
 
 ## Acceptance Criteria
 
-- [ ] **AC1 H14 passes on the Mac with its margin.** `just ddphotos-page` (or `node tests/ddphotos_page.mjs --pkg
+- [x] **AC1 H14 passes on the Mac with its margin.** `just ddphotos-page` (or `node tests/ddphotos_page.mjs --pkg
   <slim pkg>`) reads `ddphotos-page: 58 rows, 0 failed`, and H14's line is
   `PASS H14 a copy that lands inside the debounce is not shown (the reply landed <m> ms before the debounced preview's plan; the make took <t> ms)`.
   Evidence: the line pasted. Design read m = 182–189, t = 12–20.
-- [ ] **AC2 H14 passes on CI with its margin printed**, on every CI run of the build PR's `ddphotos page parity`
+- [x] **AC2 H14 passes on CI with its margin printed**, on every CI run of the build PR's `ddphotos page parity`
   job. Evidence: each run's H14 line pasted with its run and job id. Expected about 170 ms margin; a margin under
   100 ms is reported as a finding, not passed silently.
-- [ ] **AC3 the guard is red on a late reply.** HL on the page: `FAIL H14 ...: the copy's reply landed at +<r> ms,
+- [x] **AC3 the guard is red on a late reply.** HL on the page: `FAIL H14 ...: the copy's reply landed at +<r> ms,
   after the debounced preview's plan at +<p> ms, so the row did not test the window before the preview's debounce`,
   H14 the only red. Evidence: the line and the summary pasted, the copy's `cmp`/byte count shown.
-- [ ] **AC4 M7b is red on T.** M7b through `DDPHOTOS_EDIT_DIR`: H14 reads
+- [x] **AC4 M7b is red on T.** M7b through `DDPHOTOS_EDIT_DIR`: H14 reads
   `the result shows "16 × 400 · PNG · 9 KB · similarity 100.0 / 100 · 0.0 s"; the note is null`, and the red set
   is H14, H20, H16, H17, C4, H22, H23. Evidence: the FAIL lines pasted.
-- [ ] **AC5 the guard is what catches a slow M7b, and it reads the right plan.** HGL under M7b leaves H14 PASS
+- [x] **AC5 the guard is what catches a slow M7b, and it reads the right plan.** HGL under M7b leaves H14 PASS
   (the other six red); HW on the page turns H14 red with `... at +<r> ms, after the debounced preview's plan at
   +0 ms ...` (or a small negative). Evidence: both lines pasted.
-- [ ] **AC6 trap 22 holds.** HN stops the run with `FAIL H14: not T's fresh document: ...`; and the whole check
+- [x] **AC6 trap 22 holds.** HN stops the run with `FAIL H14: not T's fresh document: ...`; and the whole check
   behind a 1,500 ms delayed body reads `58 rows, 0 failed`. Evidence: both pasted, with the measured header and
   body times.
-- [ ] **AC7 the other 57 rows are unchanged.** `git diff origin/main -- tests/ddphotos_page.mjs` touches only the
+- [x] **AC7 the other 57 rows are unchanged.** `git diff origin/main -- tests/ddphotos_page.mjs` touches only the
   inserted helper and H14's comment and block; every other row's name and literal is byte-identical; the run
   reads 58 rows. Evidence: the diff's hunk headers (two hunks).
-- [ ] **AC8 parity unchanged.** `tests/ddphotos_parity.mjs` is not in the diff, and the CI job's parity summary
+- [x] **AC8 parity unchanged.** `tests/ddphotos_parity.mjs` is not in the diff, and the CI job's parity summary
   line reads as on `main`. Evidence: both lines pasted.
-- [ ] **AC9 no page file changed.** `git diff --name-only origin/main...HEAD` lists only `tests/ddphotos_page.mjs`
+- [x] **AC9 no page file changed.** `git diff --name-only origin/main...HEAD` lists only `tests/ddphotos_page.mjs`
   and files under `projects/PROJ-017-geometry-as-recipe-steps/specs/`. Evidence: the list pasted.
-- [ ] **AC10 the comment is plain.** H14's comment is the one in Design call 5, with no spec, DEC or project id.
+- [x] **AC10 the comment is plain.** H14's comment is the one in Design call 5, with no spec, DEC or project id.
   Evidence: `/usr/bin/grep -n -E 'SPEC-|DEC-|PROJ-' tests/ddphotos_page.mjs` shows no new line.
 
 ## Failing Tests
@@ -634,37 +647,44 @@ origin/main...<branch>` on each). The build re-runs both at its Step 0.
 
 *Filled in at the end of the **build** cycle, before advancing to verify.*
 
-- **Branch:**
-- **PR (if applicable):**
-- **All acceptance criteria met?** yes/no
+- **Branch:** `test/spec-168-h14-order-guard`
+- **PR (if applicable):** #281 (draft)
+- **All acceptance criteria met?** yes
 - **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
-- **Files this diff touches** — **list every one**, with a phrase on what changed
-  in each. Not "src/foo and tests": the enumeration is what a verify cycle diffs
-  the real change against, and what tells you whether every affected `DEC-*` has
-  the path in its `affected_scope`. SPEC-122's Deviations claimed "`src/operation`
-  and `tests/` only" and was wrong by two `scripts/` files, which left
-  `affected_scope` blind; SPEC-124's build added this section by hand after that
-  lesson and still listed 8 of its 9 files. It is a checklist because it is easy
-  to get wrong from memory — build it from `git diff --name-only`, not recall.
-  - `path/to/file` — <what changed>
+  - none
+- **Files this diff touches** — built from `git diff --name-only origin/main...HEAD`:
+  - `tests/ddphotos_page.mjs` — `ORDER` and `replyBeforePlan()` added before `watched`; H14's comment and block replaced (T at 400 px PNG, order guard, new pass line)
+  - `projects/PROJ-017-geometry-as-recipe-steps/specs/SPEC-168-make-h14-hold-on-ci.md` — this Build Completion, ticked ACs, cost entry, cycle
+- **Evidence (Mac):**
+  - AC1: `PASS H14 a copy that lands inside the debounce is not shown (the reply landed 186 ms before the debounced preview's plan; the make took 15 ms)`, `ddphotos-page: 58 rows, 0 failed`.
+  - AC3 (HL, 81226 -> 81227 bytes, `cmp` differs): `FAIL H14 ...: the copy's reply landed at +869 ms, after the debounced preview's plan at +202 ms, so the row did not test the window before the preview's debounce`; `58 rows, 1 failed`.
+  - AC4 (M7b, edit.js 24742 -> 24730 bytes): `FAIL H14 ...: the result shows "16 × 400 · PNG · 9 KB · similarity 100.0 / 100 · 0.0 s"; the note is null`; red set H14, H20, H16, H17, C4, H22, H23 (`58 rows, 7 failed`).
+  - AC5: HGL under M7b (81226 -> 81212) leaves H14 PASS, six red (H20, H16, H17, C4, H22, H23; `6 failed`). HW (81226 -> 81229) turns H14 red: `the copy's reply landed at +11 ms, after the debounced preview's plan at +0 ms ...`.
+  - AC6: HN (81226 -> 81313) stops at `FAIL H14: not T's fresh document: ...`, `13 rows, 1 failed`; behind a 1,500 ms delayed body (measured: headers 9 ms, body 1517 ms) `58 rows, 0 failed`, H14 186/16.
+  - Also HP (81226 -> 81203): red H14 only, `...; no plan was posted after the make, so no debounced preview ran`.
+  - AC2 (CI, run 47395362860, job 145259472712, head dee926af): `PASS H14 a copy that lands inside the debounce is not shown (the reply landed 178 ms before the debounced preview's plan; the make took 22 ms)`, `ddphotos-page: 58 rows, 0 failed`. Margin 178 ms, above the 100 ms bar. All 17 non-skipped PR checks green.
+  - AC8: parity summary on CI `16 table rows, 36 crop rows, 20 replay rows, 26 orientation rows, 2 alpha rows, 173 crop-mode rows, 15 fit rows; 0 row failures, 0 other failures, K=1 (cap 78)`, identical to run 47128672113 on main; `tests/ddphotos_parity.mjs` is not in the diff.
+  - Red 1 (before the change): run 47128672113, job 144332117243: `FAIL H14 ...: the make took 241 ms, not under 200 ms, so the row did not test the window before the preview's debounce`.
+  - AC7: two hunks, `@@ -293,6 +293,45 @@` and `@@ -660,30 +699,27 @@`; 52 added, 16 removed.
+  - AC9: `git diff --name-only origin/main...HEAD` (code commit) lists only `tests/ddphotos_page.mjs`. AC10: no `SPEC-|DEC-|PROJ-` line in the file.
 - **Deviations from spec:**
-  - [list]
+  - none. The diff reads 52 added / 16 removed against the spec's "50 / 16" (the spec's own "about"); the hunks are the two the spec names. HGL's pass line prints "undefined" for margin and make time because that mutant removes the guard's result from `problem` but not from the pass text; it is a mutant, not the row.
+  - `just ddphotos-page` sets its own `CARGO_TARGET_DIR`, so the wasm was built with the recipe's own `wasm-build` step into a scratchpad target dir and the harness run on that package; the same two commands.
 - **Follow-up work identified:**
-  - [any new specs for the stage's backlog]
+  - none
 
 ### Build-phase reflection (3 questions, short answers)
 
 Process-focused: how did the build go? What friction did the spec create?
 
 1. **What was unclear in the spec that slowed you down?**
-   — <answer>
+   — Only that the diff-size line (50 added) is 52 once the blank line before H20 is kept; the pasted blocks and the quoted mutant edits otherwise applied first time.
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — That `just ddphotos-page` fixes its own target dir, so a per-session `CARGO_TARGET_DIR` needs the recipe's inner `wasm-build` call.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Nothing material; the byte counts and red sets all matched the design, so the scripted edits plus `cmp` checks were the right shape.
 
 ---
 
