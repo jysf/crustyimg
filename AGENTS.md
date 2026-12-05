@@ -479,6 +479,10 @@ Read the stage, or `just backlog --all` once that project is active.
   `test(recipe): assert TOML round-trip`, `ci(matrix): add windows`).
   Imperative mood, lowercase summary, no trailing period. End commit
   messages with the Co-Authored-By trailer for the model that wrote them.
+- **Each push is its own plain tool call:** the `git push …` line alone,
+  nothing chained before it and nothing piped after it (`| tail` reports the
+  pipe's exit code, not the push's). If a permission check refuses the push,
+  stop and report the exact command; never retry it in another form.
 - **PR title:** conventional-commit form **carrying the spec id**, e.g.
   `feat(pipeline): decode-once executor (SPEC-003)` or
   `feat(SPEC-001): cargo project + multi-OS CI`.
@@ -578,6 +582,24 @@ A refusal added at a punch list gets the map too, and at least one
 build. A new refusal is a new claim, and its false positives are the
 half no fix row tests.
 
+Every acceptance criterion that fails closed (refuses, disables, shows
+nothing, keeps the old value) has a row that drives the closed path and
+asserts what the user sees there. A row that only drives the open path
+passes on a page that never closes. SPEC-165, 166 and 167 each found such a
+criterion with no row driving it.
+
+A row whose expected literal depends on layout (a width, a pixel count, a
+DPR) first asserts the layout fact it rests on, such as
+`clientWidth === 1200`, so a different layout fails as "wrong layout" and
+not as a wrong number. SPEC-167's crop rows assumed a 1200 px editor; on
+Linux CI a scrollbar narrowed it, and the red run took a ruling to explain.
+
+A test does not bound CPU work by wall-clock time unless the margin has been
+measured on CI, on every leg that runs it. Prefer an order (this event came
+before that one) over a duration. H14 asserted "the make took under 200 ms",
+passed on the Mac and failed 8 of 14 CI runs; SPEC-168 replaced it with an
+order guard.
+
 ### During **build**
 
 Start a **new Claude session**. Do not continue from the design session.
@@ -593,6 +615,13 @@ A change that compiles for wasm (`src/wasm.rs`, or any module the wasm
 build pulls in) runs `just wasm-check` and `just wasm-test` before the
 push, and its file list includes what they touch (`tests/wasm_roundtrip.rs`,
 `scripts/wasm-ci-check.sh`). SPEC-159's wasm leg found both after the push.
+
+A build that reports a fact about the repo (a file is or isn't on `main`,
+a count, a line's history) or explains a mismatch with the spec shows the
+command that established it. Without one, it reports the mismatch as
+unexplained. SPEC-165's and SPEC-166's builds both said their prompt was not
+on `main` when it was; SPEC-168's build explained its +52 lines against the
+spec's "about 50" with a blank line the diff does not show.
 
 When done:
 1. Fill in spec's `## Build Completion` (including reflection).
@@ -691,6 +720,17 @@ A mutation row's red set is read off one run of **every** test target
 mutant does not compile, `cargo test` stops before any integration target
 runs, so the row says so and runs the targets separately. SPEC-160's four
 missed reds all sat outside the four targets its table re-ran.
+
+The same holds outside cargo: a red set is pasted from one complete run of
+the mutated copy, every harness included, never predicted from the rows the
+mutant was written for. SPEC-165, 166 and 167 each had a predicted red set
+that a full run contradicted, and SPEC-168 found M7b's red set had grown
+from 4 rows to 7.
+
+A mutant's run is read only after the mutated copy is shown to differ from
+the original (`cmp`, or a byte count) and the edit is shown to have matched
+exactly once. An identical copy runs green and looks like a surviving
+mutant. SPEC-167's M31 was an unchanged copy reported green twice.
 
 #### Classify every finding; only a claim needs a re-verify
 
