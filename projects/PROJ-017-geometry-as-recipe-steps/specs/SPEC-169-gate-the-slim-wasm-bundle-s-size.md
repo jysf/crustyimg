@@ -703,6 +703,14 @@ necessary during build, create a new spec rather than expanding this one.
 - **Follow-up work identified:**
   - At ship: DEC-066's ledger row for the slim baseline, and its `affected_scope` gaining `scripts/wasm-slim-gate.mjs` and `.github/workflows/ci.yml`; STAGE-060's size criterion naming the slim gate (already in scope for ship).
 
+- **Punch list** (commit `420222af`, on the PR's branch):
+  - Both CI comments about a stale bundle were wrong: the cache action deletes the regular files it restores under `target/ddphotos-parity/`, so a failed parity step leaves a `pkg-slim/` with no `.wasm`. The gate step's comment now says it reports "no such file" then; the page step's comment keeps its conclusion (it runs only after a green parity step) with the reason "a failed build leaves no bundle to test".
+  - The decision is now a pure `reasons({ brotli, name })` that `check()` calls; the CLI's output and exit codes are unchanged (three inputs, before/after diff empty).
+  - `at-edges` keeps its name and now drives `reasons` in-process: brotli 794998 red, 794999 green, 878683 green, 878684 red; name 4096 green, 4097 red; plus the three constants as literals.
+  - The self-test's comment on the zeroed `name` section now says brotli adds about its own size for it (8,192 B adds 8,195 B), not "almost nothing".
+  - Killed: verify's survivors V1 (`<` to `<=` at the floor) and V2 (`>` to `>=` at the ceiling) go red at `at-edges` (7/8); the name `>` to `>=` goes red at `at-edges` (7/8); M1 (floor dropped) goes red at `under-floor` and `at-edges` (6/8).
+  - CI lines: see the PR; filled in below if the run had finished when this was written.
+
 ### Build-phase reflection (3 questions, short answers)
 
 Process-focused: how did the build go? What friction did the spec create?
