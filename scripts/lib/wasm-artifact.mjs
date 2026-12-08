@@ -71,6 +71,26 @@ export const WASM_BROTLI_TOLERANCE = 0.05;
 export const WASM_BROTLI_MAX = Math.round(WASM_BROTLI_BASELINE * (1 + WASM_BROTLI_TOLERANCE));
 export const WASM_BROTLI_MIN = Math.round(WASM_BROTLI_BASELINE * (1 - WASM_BROTLI_TOLERANCE));
 
+// A SECOND baseline, not a lever: the slim build (`--no-default-features
+// --features avif`, `just wasm-build-slim` → pkg-slim/), which is what the
+// ddphotos edit page loads. Added by SPEC-169 (2026-12-08). The full gate above
+// never reads pkg-slim/, so a regression of the slim build alone (its feature
+// string, its profile variables, its two cfg(not(feature = "svg")) items) left
+// every gate green. Checked by scripts/wasm-slim-gate.mjs in CI's ddphotos page
+// parity job and before `just ddphotos-edit-install` copies anything.
+//
+// 836_841 B is CI's `brotli -q 11` figure for the slim build, identical on seven
+// `main` runs (2d7f53e1 back to 5ac1834f, three runner CPUs, rustc 1.100.1). The
+// Mac reads 837_346 B (+0.06%) on both brotli and node.
+//
+// Same tolerance as the full build. Floor = 836_841 x 0.95 = 794_999 B; a lean
+// build (no AVIF) measures 558_167 B, 236_832 B under it, so a lost encoder
+// trips it. The full build (1_315_997 B node) lands 437_314 B over the
+// ceiling, and a stock-profile slim build trips the `name` check (897_024 B).
+export const WASM_SLIM_BROTLI_BASELINE = 836_841;
+export const WASM_SLIM_BROTLI_MAX = Math.round(WASM_SLIM_BROTLI_BASELINE * (1 + WASM_BROTLI_TOLERANCE));
+export const WASM_SLIM_BROTLI_MIN = Math.round(WASM_SLIM_BROTLI_BASELINE * (1 - WASM_BROTLI_TOLERANCE));
+
 /// Walk the module's sections and return the custom ones as name → payload length.
 /// Id 0 is a custom section whose payload opens with a LEB128-length-prefixed
 /// name; `name` is the debug symbol table that `strip` removes. This is how we see
