@@ -12,7 +12,6 @@ Cycle prompts live in `prompts/SPEC-169-<cycle>.md`.
   Full gate does not stand in: SPEC-165's export, same toolchain, +816 B slim vs −218/+239 B full, and a slim-only
   regression (flags dropped, +57%) leaves it green. Slim band 794,999..878,683 B: lean, full and stock profile all
   red, real slim green. Stage growth +807 B on CI. Four maintainer questions (one: merge design and build).
-- [ ] **design** (`prompts/SPEC-169-design.md`) — or one design+build cycle, if the maintainer rules so
-- [ ] **build**
+- [ ] **design + build** (`prompts/SPEC-169-build.md`, Opus, one cycle by the maintainer's ruling of 2026-12-08)
 - [ ] **verify**
 - [ ] **ship**

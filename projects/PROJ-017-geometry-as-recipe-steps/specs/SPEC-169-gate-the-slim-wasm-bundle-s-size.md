@@ -315,6 +315,19 @@ new build in CI. The numbers above are already measured, so design has little le
    *Recommendation: leave it non-required. The gate's red is visible on every code PR, and the job
    needs a browser and a Python venv, so it is the flakiest place to put a merge block.*
 
+### Maintainer rulings (2026-12-08)
+
+1. **Design and build run as one cycle, on Opus** (not Sonnet). The session writes the design into
+   this spec on `main` first, then builds on its own branch. The baseline starts at CI's 836,841 B
+   (`brotli -q 11`, seven `main` runs). If the new step's first CI line, which uses the gate's node
+   brotli, reads a different figure, the baseline moves to that figure in its own commit, as
+   SPEC-122 and SPEC-128 did.
+2. **`just ddphotos-edit-install` refuses** all three cases outside the band, as `demo-assemble.mjs`
+   does. It does not merely warn.
+3. **The full gate's headroom: no action now.** The next spec that adds Rust to the wasm build
+   measures against it at its frame.
+4. **`ddphotos page parity` stays a non-required check.**
+
 ## Inputs
 
 - **Files to read:** `path/to/file.ext` — why
