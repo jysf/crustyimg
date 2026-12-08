@@ -42,7 +42,20 @@ value_link: "STAGE-060's size criterion gets a gate on the bundle the edit page 
 # See AGENTS.md §4 and docs/cost-tracking.md. interface: claude-code |
 # claude-ai | api | ollama | other.
 cost:
-  sessions: []
+  sessions:
+    - cycle: frame
+      date: 2026-12-08
+      model: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 6564574
+      tokens_breakdown:
+        input: 118
+        cache_creation: 134230
+        cache_read: 6388619
+        output: 41607
+      estimated_usd: 5.07
+      rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Measured at the last turn after the frame push (c222d401), from the session JSONL found by content, deduped by message.id (max output_tokens); 59 messages, all claude-opus-5-5, no subagents. Excludes this cost commit's own turn."
   totals:
     tokens_total: 0
     estimated_usd: 0
