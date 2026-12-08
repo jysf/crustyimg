@@ -20,5 +20,7 @@ Cycle prompts live in `prompts/SPEC-169-<cycle>.md`.
 - [x] **verify** (`prompts/SPEC-169-verify.md`, Opus, 2026-12-08): PUNCH LIST at `3b403f1d`, 2 items + 2 cleanups,
   none a claim. The CI comments wrongly say the cache can bring back a stale `pkg-slim` (rust-cache empties it);
   the self-test pins no edge, so `<=`/`>=` at the floor and ceiling survive 8/8. Gate correct at all four edges, driven.
-- [ ] **punch list** (`prompts/SPEC-169-punchlist.md`, Sonnet): on PR #284's branch; no re-verify.
-- [ ] **ship**
+- [x] **punch list** (`prompts/SPEC-169-punchlist.md`, Sonnet, 2026-12-08): `420222af` + `a97a1547` on PR #284.
+  Both CI comments corrected; the decision is now a pure `reasons()`, and `at-edges` drives 794998/794999/878683/878684
+  and name 4096/4097 in-process. V1, V2 and the name `>=` mutant now go red; CLI output byte-identical. $0.79.
+- [ ] **ship** (`prompts/SPEC-169-ship.md`)
