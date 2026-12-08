@@ -234,7 +234,7 @@ In build order.
   which recipe text moved. A comment in `tests/ddphotos_parity.mjs` also says "P1-P5" though there
   is no P1. Give each check its own label and fix the comment; no behaviour change. Found by
   SPEC-142's re-verify. Do it alongside the crop spec's first harness rows, not on its own.
-- [ ] (not yet written) — [S] **Gate the slim wasm bundle's size.** The page ships the slim build
+- [ ] **SPEC-169** (framed 2026-12-08) — [S] **Gate the slim wasm bundle's size.** The page ships the slim build
   (`--no-default-features --features avif`, `pkg-slim`), but the CI size gate
   (`scripts/lib/wasm-artifact.mjs`, used by `demo-assemble.mjs` and `npm_smoke.mjs`) measures only
   the full build. `just wasm-size` on the slim build reports (raw 4,147,159 B, brotli 833,239 B at
@@ -248,7 +248,7 @@ In build order.
   lands before the debounced preview), so asserting that order may beat a time bound; SPEC-166 named a smaller
   copy as the fallback. Found at SPEC-167's build and verify.
 
-**Count:** 9 resolved (8 shipped specs, 1 folded) / 0 active / 3 pending — re-derived 2026-12-04 at SPEC-168's ship, over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (8), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (0) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (3)
+**Count:** 9 resolved (8 shipped specs, 1 folded) / 1 active / 2 pending — re-derived 2026-12-08 at SPEC-169's frame, over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (8), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (1) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (2)
 
 ## Design Notes
 
