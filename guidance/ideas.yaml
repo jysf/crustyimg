@@ -749,3 +749,12 @@ ideas:
     likely_home: "PROJ-017 STAGE-060"
     gate: null
     notes: "Two findings, neither a defect. (1) Assert: H14 passes at any positive margin; SPEC-168's AC2 said a margin under 100 ms would be 'reported as a finding', but only a person reading the line would see it. Print or flag a margin under a stated bar. CI read 176-178 ms; the row flips when the copy alone nears 200 ms, about 8x CI's make time. (2) Wording: H14's comment says the copy 'is made in a few tens of milliseconds', which the row does not assert; measured 11-21 ms on the Mac and 22-25 ms on CI. Both are verify's optional cleanups."
+
+  - id: exif-core-strip-and-clean
+    title: "meta strip and meta clean --gps move to exif-core (diamond-exif); reads and set stay"
+    status: deferred
+    source: "docs/research/exif-core-metadata-stack-assessment-2026-12.md (2026-12-07)"
+    home: null
+    likely_home: null
+    gate: "diamond-exif M1 (a stable exif-core API, so the exact pin can become caret under DEC-079), and exif-core following SPEC-156's APP14 rule or crustyimg guarding it before the call"
+    notes: "Measured at exif-core 0.2.0-alpha.2: 5 of 1,465 tests fail on the swap (two guard SPEC-156); +1 crate, cargo deny unchanged; wasm +287 B raw (unreachable). Two shipped bugs found on the way, independent of this idea: clean --gps and set destroy Nikon MakerNote previews and drop a Leica MakerNote tag; strip leaves Multi-Picture images after EOI (0.29-1.0 MB on 5 of 13 camera JPEGs). The list of asks for diamond-exif is in the note's section 9."

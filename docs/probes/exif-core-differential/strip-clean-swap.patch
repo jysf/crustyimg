@@ -1,0 +1,90 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index f4325970..66eca5dd 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -622,6 +622,7 @@ dependencies = [
+  "clap",
+  "clap_complete",
+  "criterion",
++ "exif-core",
+  "fast_image_resize",
+  "glob",
+  "image",
+@@ -752,6 +753,12 @@ dependencies = [
+  "num-traits",
+ ]
+ 
++[[package]]
++name = "exif-core"
++version = "0.2.0-alpha.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "fd1dc8d0036ee60fb3e7455fa8e926dfd007f394840be50510470ab30ae6d69a"
++
+ [[package]]
+ name = "fallible_collections"
+ version = "0.5.2"
+diff --git a/Cargo.toml b/Cargo.toml
+index 8b72e3dd..b1444213 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -64,6 +64,7 @@ kamadak-exif = "0.6.1"
+ # RUSTSEC-2026-0194/-0195, and brotli from the tree). v1 (SPEC-026) = `strip` +
+ # `clean --gps` for JPEG + PNG.
+ img-parts = "0.4.0"
++exif-core = "=0.2.0-alpha.2"
+ # Text-watermark glyph rasterizer (SPEC-030 → SPEC-044, DEC-045). Pure-Rust,
+ # MIT OR Apache-2.0, and `ttf-parser`-free (unlike the superseded `ab_glyph`):
+ # `skrifa` (Google `fontations`) provides outlines + metrics, `zeno` rasterizes
+diff --git a/src/metadata/mod.rs b/src/metadata/mod.rs
+index ace32b1a..1cd50a29 100644
+--- a/src/metadata/mod.rs
++++ b/src/metadata/mod.rs
+@@ -187,7 +187,7 @@ fn strip_keeps_jpeg_segment(marker: u8, contents: &[u8]) -> bool {
+ ///
+ /// Returns the rewritten container bytes. The compressed image data is carried
+ /// verbatim — no pixel re-encode (`metadata-not-via-pixel-encode`).
+-pub fn strip_all(bytes: &[u8]) -> Result<Vec<u8>, MetadataError> {
++pub fn strip_all_legacy(bytes: &[u8]) -> Result<Vec<u8>, MetadataError> {
+     match sniff(bytes)? {
+         Lane::Jpeg => {
+             let mut jpeg = Jpeg::from_bytes(Bytes::from(bytes.to_vec()))
+@@ -283,7 +283,7 @@ fn write_exif_block(
+ /// IFD0 GPS pointer entry (orphaning its sub-IFD), and re-embeds the result.
+ /// A file with **no EXIF** is a byte-faithful no-op (DEC-029 edge case,
+ /// preserved by DEC-046).
+-pub fn clean_gps(bytes: &[u8]) -> Result<Vec<u8>, MetadataError> {
++pub fn clean_gps_legacy(bytes: &[u8]) -> Result<Vec<u8>, MetadataError> {
+     let lane = sniff(bytes)?;
+ 
+     let Some(exif) = read_exif_block(lane, bytes)? else {
+@@ -382,6 +382,30 @@ pub fn copy_metadata(from: &[u8], to: &[u8]) -> Result<Vec<u8>, MetadataError> {
+     Ok(out)
+ }
+ 
++
++// ── exif-core candidate (scratch measurement only) ───────────────────────────
++
++/// strip via exif-core: same JPEG/PNG gate, Everything preset.
++pub fn strip_all(bytes: &[u8]) -> Result<Vec<u8>, MetadataError> {
++    sniff(bytes)?;
++    exif_core::sanitize(bytes, exif_core::StripPolicy::Everything)
++        .map_err(|e| MetadataError::Container(e.to_string()))
++}
++
++/// clean --gps via exif-core: same JPEG/PNG gate, Gps preset.
++pub fn clean_gps(bytes: &[u8]) -> Result<Vec<u8>, MetadataError> {
++    sniff(bytes)?;
++    let spec = exif_core::StripPolicy::Gps.spec().include(exif_core::audit::Category::Jumbf);
++    exif_core::sanitize(bytes, exif_core::StripPolicy::Custom(spec))
++        .map_err(|e| MetadataError::Exif(e.to_string()))
++}
++
++/// Ungated exif-core strip for the differential harness.
++pub fn ec_sanitize(bytes: &[u8], gps_only: bool) -> Result<Vec<u8>, String> {
++    let p = if gps_only { exif_core::StripPolicy::Gps } else { exif_core::StripPolicy::Everything };
++    exif_core::sanitize(bytes, p).map_err(|e| e.to_string())
++}
++
+ // ── Tests ─────────────────────────────────────────────────────────────────────
+ 
+ #[cfg(test)]
