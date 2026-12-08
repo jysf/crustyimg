@@ -12,8 +12,10 @@ Cycle prompts live in `prompts/SPEC-169-<cycle>.md`.
   Full gate does not stand in: SPEC-165's export, same toolchain, +816 B slim vs −218/+239 B full, and a slim-only
   regression (flags dropped, +57%) leaves it green. Slim band 794,999..878,683 B: lean, full and stock profile all
   red, real slim green. Stage growth +807 B on CI. Four maintainer questions (one: merge design and build).
-- [~] **design + build** (`prompts/SPEC-169-build.md`, Opus, one cycle by the maintainer's ruling of 2026-12-08)
+- [x] **design + build** (`prompts/SPEC-169-build.md`, Opus, one cycle by the maintainer's ruling of 2026-12-08)
   Design landed on `main` 2026-12-08: new `scripts/wasm-slim-gate.mjs` with `--self-test` (8 cases, synthetic bytes), slim
   constants in `wasm-artifact.mjs`, a CI step after the page step, a gate line in `ddphotos-edit-install`, mutants M1–M5.
-- [ ] **verify**
+- [x] build: draft PR #284 (code `e20bc66c`, head `3b403f1d`), CI green at both; slim gate GREEN 836,841 B on CI
+  (node brotli = CLI, baseline unmoved); self-test 8/8; lean and full red; M1–M5 killed; install refusal driven by hand.
+- [ ] **verify** (`prompts/SPEC-169-verify.md`, Opus)
 - [ ] **ship**
