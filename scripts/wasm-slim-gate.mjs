@@ -64,19 +64,9 @@ function check(pkgArg) {
   const base = WASM_SLIM_BROTLI_BASELINE;
   const band = `${WASM_SLIM_BROTLI_MIN}..${WASM_SLIM_BROTLI_MAX}`;
 
-  const reasons = [];
-  if (name > WASM_NAME_SECTION_MAX) {
-    reasons.push(`name section ${name} B > ${WASM_NAME_SECTION_MAX} B: not the size-profiled build`);
-  }
-  if (brotli < WASM_SLIM_BROTLI_MIN) {
-    reasons.push(`${brotli} B brotli is under the slim floor ${WASM_SLIM_BROTLI_MIN} B (${base} B -5%): is avif missing?`);
-  }
-  if (brotli > WASM_SLIM_BROTLI_MAX) {
-    reasons.push(`${brotli} B brotli is over the slim band (${band}, ${base} B +-5%)`);
-  }
-
-  if (reasons.length > 0) {
-    console.error(`slim-gate RED ${file}: ${reasons.join("; ")}`);
+  const why = reasons({ brotli, name });
+  if (why.length > 0) {
+    console.error(`slim-gate RED ${file}: ${why.join("; ")}`);
     return 1;
   }
   const pct = (((brotli - base) / base) * 100).toFixed(2);
@@ -84,10 +74,29 @@ function check(pkgArg) {
   return 0;
 }
 
+// The decision itself, apart from the file and the output: every reason the sizes
+// are refused, in the order they are printed. An empty array means pass.
+function reasons({ brotli, name }) {
+  const base = WASM_SLIM_BROTLI_BASELINE;
+  const band = `${WASM_SLIM_BROTLI_MIN}..${WASM_SLIM_BROTLI_MAX}`;
+  const out = [];
+  if (name > WASM_NAME_SECTION_MAX) {
+    out.push(`name section ${name} B > ${WASM_NAME_SECTION_MAX} B: not the size-profiled build`);
+  }
+  if (brotli < WASM_SLIM_BROTLI_MIN) {
+    out.push(`${brotli} B brotli is under the slim floor ${WASM_SLIM_BROTLI_MIN} B (${base} B -5%): is avif missing?`);
+  }
+  if (brotli > WASM_SLIM_BROTLI_MAX) {
+    out.push(`${brotli} B brotli is over the slim band (${band}, ${base} B +-5%)`);
+  }
+  return out;
+}
+
 // ── the self-test ─────────────────────────────────────────────────────────────
 
 // A minimal module: the wasm header, an optional `name` custom section of zeros
-// (compresses to almost nothing), then a `filler` custom section of pseudo-random
+// (brotli adds about its own size for it, and the fat-name case still lands inside
+// the band), then a `filler` custom section of pseudo-random
 // bytes, which brotli cannot shrink, so its length sets the brotli size to within a
 // few bytes. Targets are literals on purpose: a fixture derived from the gate's own
 // constants would move with them and could not catch a wrong constant.
@@ -183,10 +192,26 @@ function selfTest() {
       report(c.id, why, out);
     }
 
-    // The band itself, as literals: a moved baseline must move these too.
-    const why = [];
+    // The band's edges, driven through the decision in-process. Brotli sizes are
+    // passed in directly: a fixture cannot land on an exact size, so it could not pin
+    // the off-by-one at either edge. The literals are on purpose, as above.
+    const edge = (label, input, wantRed) => {
+      const got = reasons(input).length > 0;
+      const why = got === wantRed ? [] : [`${label}: wanted ${wantRed ? "red" : "green"}`];
+      return why;
+    };
+    const inBand = 836_841;
+    const why = [
+      ...edge("brotli 794998", { brotli: 794_998, name: 0 }, true),
+      ...edge("brotli 794999", { brotli: 794_999, name: 0 }, false),
+      ...edge("brotli 878683", { brotli: 878_683, name: 0 }, false),
+      ...edge("brotli 878684", { brotli: 878_684, name: 0 }, true),
+      ...edge("name 4096", { brotli: inBand, name: 4_096 }, false),
+      ...edge("name 4097", { brotli: inBand, name: 4_097 }, true),
+    ];
     if (WASM_SLIM_BROTLI_MIN !== 794_999) why.push(`WASM_SLIM_BROTLI_MIN is ${WASM_SLIM_BROTLI_MIN}, wanted 794999`);
     if (WASM_SLIM_BROTLI_MAX !== 878_683) why.push(`WASM_SLIM_BROTLI_MAX is ${WASM_SLIM_BROTLI_MAX}, wanted 878683`);
+    if (WASM_NAME_SECTION_MAX !== 4_096) why.push(`WASM_NAME_SECTION_MAX is ${WASM_NAME_SECTION_MAX}, wanted 4096`);
     report("at-edges", why, "");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
