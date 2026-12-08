@@ -17,5 +17,8 @@ Cycle prompts live in `prompts/SPEC-169-<cycle>.md`.
   constants in `wasm-artifact.mjs`, a CI step after the page step, a gate line in `ddphotos-edit-install`, mutants M1–M5.
 - [x] build: draft PR #284 (code `e20bc66c`, head `3b403f1d`), CI green at both; slim gate GREEN 836,841 B on CI
   (node brotli = CLI, baseline unmoved); self-test 8/8; lean and full red; M1–M5 killed; install refusal driven by hand.
-- [ ] **verify** (`prompts/SPEC-169-verify.md`, Opus)
+- [x] **verify** (`prompts/SPEC-169-verify.md`, Opus, 2026-12-08): PUNCH LIST at `3b403f1d`, 2 items + 2 cleanups,
+  none a claim. The CI comments wrongly say the cache can bring back a stale `pkg-slim` (rust-cache empties it);
+  the self-test pins no edge, so `<=`/`>=` at the floor and ceiling survive 8/8. Gate correct at all four edges, driven.
+- [ ] **punch list** (`prompts/SPEC-169-punchlist.md`, Sonnet): on PR #284's branch; no re-verify.
 - [ ] **ship**
