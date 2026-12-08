@@ -122,8 +122,8 @@ Every output pair was also decoded: **pixels were identical in every row that de
 | Case | Legacy | exif-core | Who is right |
 |---|---|---|---|
 | File **with no GPS IFD** (13 of the 23) | Re-serialises the whole TIFF block anyway. 5 keep their length with different bytes; the rest shrink | Returns the input byte-for-byte | exif-core |
-| Malformed EXIF (IFD0 offset out of range) | `Err(Exif)`, exit 1 | `Ok`, input unchanged: the tolerant walk finds no GPS, and the self-check agrees | Arguable. Measured by `malformed_exif_errors_not_panics` (§4.3) |
-| An APP11 that is not a real JUMBF box | Dropped (`has_manifest` counts any APP11) | Kept: `Jumbf` needs a JUMBF signature, so it counts as an unrecognised APPn, which `Gps + Jumbf` does not remove | crustyimg's rule is stricter. Measured by `clean_gps_drops_a_present_manifest_when_it_actually_rewrites` |
+| EXIF whose IFD0 is walkable but holds one ASCII entry with an out-of-bounds value offset, and no GPS pointer | `Err(Exif)`, exit 1 (`tiff::parse` checks value offsets) | `Ok`, input unchanged: there is no GPS to remove | exif-core is right for a GPS clean. Measured by `malformed_exif_errors_not_panics` case 3 (§4.3). *Corrected 2026-12-08:* this row first said "IFD0 offset out of range". diamond-exif reports that case refuses with `Uneditable { reason: BlockNotClean }`. Its walk does not check value offsets, which diamond-exif has opened as a question |
+| An APP11 starting `jumb` without the JPEG `JP` + En + Z packaging header | Dropped (`has_manifest` counts any APP11) | Kept as an unrecognised APPn. A properly packaged APP11 is `Jumbf` and `Gps + Jumbf` removes it (the real signed files in §3.3 agree) | A fixture difference: crustyimg's `FAKE_JUMBF` (`src/metadata/mod.rs:1819`) is not packaged. "Drop any APP11 after an edit" is crustyimg's product rule to enforce itself. Measured by `clean_gps_drops_a_present_manifest_when_it_actually_rewrites` |
 | File with GPS | Rewrites and shrinks the APP1 | Deletes the pointer entry and zeroes the GPS IFD **in place**. Same length; nothing moves | exif-core: see the next two rows |
 | Nikon MakerNote PreviewImage (3/3 Nikons: 95,614 / 85,285 / 69,993 B) | **Destroyed.** ExifTool: `PreviewImage is not a valid JPEG image`; extracted size 0 | Intact, byte-for-byte the input's | exif-core |
 | Leica MakerNote (L1024678) | **Loses `[Leica] FocalLength`** (9 → 8 tags) | 9 tags | exif-core |
@@ -190,8 +190,8 @@ test in the suite is unchanged, including the 20 in `tests/metadata.rs` and the 
 |---|---|---|
 | `strip_all_keeps_an_adobe_app14_whatever_its_version_byte` (:849) | exif-core removes `Adobe\x01…` (§3.1) | **real regression**: colours change on CMYK/YCCK |
 | `strip_all_removes_an_adobe_app14_too_short_to_hold_the_transform` (:880) | exif-core keeps a short `Adobe\0` APP14 | real difference (SPEC-156) |
-| `malformed_exif_errors_not_panics` (:1620) | `clean_gps` on unwalkable EXIF returns `Ok` instead of `Err(Exif)` | behaviour change, arguable (§3.2) |
-| `clean_gps_drops_a_present_manifest_when_it_actually_rewrites` (:1932) | Its fake APP11 is not a JUMBF box, so exif-core keeps it | fixture/rule difference (§3.2) |
+| `malformed_exif_errors_not_panics` (:1620) | `clean_gps` on a block with a bad value offset and no GPS returns `Ok` instead of `Err(Exif)` | re-expect: no GPS to remove (§3.2, corrected) |
+| `clean_gps_drops_a_present_manifest_when_it_actually_rewrites` (:1932) | Its fake APP11 lacks JPEG JUMBF packaging, so exif-core keeps it | fixture difference; crustyimg enforces its own APP11 rule (§3.2) |
 | `meta_verbs_are_byte_identical_on_unsigned_input` (:1984) | Its expected bytes are computed with the legacy `tiff::serialize` path | re-expect |
 
 With plain `Gps`, `tests/c2pa_manifest.rs::meta_clean_drops_a_manifest_rather_than_invalidating_it`
@@ -331,7 +331,8 @@ insight:
 `info --exif` and lint (DEC-013). img-parts and the in-house TIFF writer stay for `set` and `copy`
 (DEC-046). exif-core is declared `exif-core = "=X.Y.Z"` with an exact pin: an exception to DEC-079,
 because a pre-1.0 alpha may break its API in any release. The exception ends when exif-core
-publishes a release that promises a stable API; it then becomes a caret requirement.
+publishes a non-pre-release `0.N.0` with a semver promise (planned for M1); it then becomes the
+caret requirement `"0.N"`.
 
 ## Context
 - The current strip leaves Multi-Picture images after EOI (0.29–1.0 MB on 5 of 13 camera JPEGs).
@@ -353,7 +354,8 @@ publishes a release that promises a stable API; it then becomes a caret requirem
 - SPEC-156's APP14 rule is enforced by crustyimg before the call, until exif-core matches it.
 - The amended `strip_all` doc no longer promises APP0 is kept.
 - A new refusal: `StripError::Uneditable`/`Unstrippable` map to `MetadataError::Container` (exit
-  1) where legacy succeeded. Unmeasured on odd files.
+  1) where legacy succeeded. diamond-exif reports 13/13 for `Gps` on its camera corpus, and
+  `Everything` cannot raise `Uneditable`.
 
 ## Validation
 Right if: the differential probe (docs/probes/exif-core-differential/) shows no row where
@@ -397,10 +399,28 @@ Ordered by what blocks the recommendation:
 11. **A ruling on an APP11 / `caBX` that is not a parseable JUMBF box.** crustyimg drops any APP11
     once it has rewritten the file, since a manifest it cannot read is still invalidated. exif-core
     keeps one under `Gps + Jumbf`. A `Jumbf`-by-marker option would let crustyimg keep its rule.
-12. **Clean on unwalkable EXIF.** Today it is `Ok` and a no-op. crustyimg exits 1 because it cannot
-    prove the GPS is gone. Either an option to refuse when the walk reports issues, or a documented
-    guarantee that the self-check covers what ExifTool would read.
+12. ~~**Clean on unwalkable EXIF.**~~ Withdrawn 2026-12-08: the premise was wrong (§3.2, corrected).
+    An unwalkable IFD0 refuses with `Uneditable`. The remaining gap, unchecked value offsets, is
+    diamond-exif's open question.
 13. **HEIC/AVIF** read/strip: lowest priority. crustyimg's metadata lane does not take them either.
+
+### 9.1 diamond-exif's response (2026-12-08, checked on diamond-exif `main` 149a862)
+
+diamond-exif ruled on all 13 asks. The ones that change this note:
+
+| Ask | Ruling | Effect on crustyimg's plan |
+|---|---|---|
+| 1 stable release | Leaning to a non-pre-release `0.N.0` at M1, with minor = breaking | Enough. DEC-079 asks for a caret requirement, and `"0.N"` is one Cargo honours. The draft DEC's exact-pin exception becomes "exact pin until `0.N.0`, then caret" |
+| 2 APP14 | Accepted as an exif-core bug; fix proposed (STAGE-018) | Keep the crustyimg guard until a release carries the fix, then delete it |
+| 3, 4 set + insertion | Planned for M1 (STAGE-019): IFD0 ASCII set by append-and-patch, minimal block, Exif/ICC insertion for JPEG/PNG/WebP | Migration step 1 (fix `tiff.rs` in place) still ships first: it is a bug in 0.8.2 today. Retiring `tiff.rs` becomes a later step |
+| 5 IFD0 in `exif_block` | Not planned; offered a read-only, policy-filtered IFD0 entry list | Not needed today: no crustyimg verb writes EXIF into a TIFF output (§6) |
+| 8 JFIF APP0 | Intended: JFIF without a thumbnail is kept; with one, the whole APP0 goes | Accepted. No crustyimg code reads JFIF density (`grep -i 'density\|jfif\|dpi' src` hits only the strip keep-rule and one test, `src/metadata/mod.rs:780`, whose fixture has no thumbnail and passes on the swap) |
+| 9 no-op detection | `removals().is_empty() && patches().is_empty()` today; a named method planned | Use it for a "nothing to remove" report |
+| 10 refusal rate | 13/13 for `Gps` on diamond-exif's own camera corpus; `Everything` cannot raise `Uneditable` | Removes the main unmeasured risk in the draft DEC |
+| 11 non-JUMBF APP11 | exif-core keeps its rule | crustyimg drops any APP11/`caBX` itself after a rewrite, as it does today |
+| 6, 7, 13 | After M1; HEIC read at M1e, strip at M2 | Reads stay on kamadak-exif, as planned |
+
+The migration order in §7 is unchanged.
 
 ## Appendix: how to re-run
 
