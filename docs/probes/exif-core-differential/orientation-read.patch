@@ -1,0 +1,29 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 8b72e3dd..b1444213 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -64,6 +64,7 @@ kamadak-exif = "0.6.1"
+ # RUSTSEC-2026-0194/-0195, and brotli from the tree). v1 (SPEC-026) = `strip` +
+ # `clean --gps` for JPEG + PNG.
+ img-parts = "0.4.0"
++exif-core = "=0.2.0-alpha.2"
+ # Text-watermark glyph rasterizer (SPEC-030 → SPEC-044, DEC-045). Pure-Rust,
+ # MIT OR Apache-2.0, and `ttf-parser`-free (unlike the superseded `ab_glyph`):
+ # `skrifa` (Google `fontations`) provides outlines + metrics, `zeno` rasterizes
+diff --git a/src/operation/mod.rs b/src/operation/mod.rs
+index 1b5eacd5..507990cf 100644
+--- a/src/operation/mod.rs
++++ b/src/operation/mod.rs
+@@ -1204,7 +1204,11 @@ fn orientation_from_exif_segment(exif: &[u8]) -> Option<::image::metadata::Orien
+     // Strip the JPEG APP1 "Exif\0\0" signature if present; PNG eXIf chunks
+     // are already bare TIFF, so no stripping is needed for those.
+     let tiff = exif.strip_prefix(b"Exif\0\0").unwrap_or(exif);
+-    ::image::metadata::Orientation::from_exif_chunk(tiff)
++    // Scratch variant: read the tag with exif-core instead of `image`.
++    let c = exif_core::tiff::Container::parse(tiff).ok()?;
++    let ifd0 = c.ifd0()?;
++    let v = c.scalar(ifd0, exif_core::tiff::tags::ORIENTATION).ok()??;
++    ::image::metadata::Orientation::from_exif(u8::try_from(v).ok()?)
+ }
+ 
+ // ─── Gravity ──────────────────────────────────────────────────────────────────
