@@ -234,7 +234,7 @@ In build order.
   which recipe text moved. A comment in `tests/ddphotos_parity.mjs` also says "P1-P5" though there
   is no P1. Give each check its own label and fix the comment; no behaviour change. Found by
   SPEC-142's re-verify. Do it alongside the crop spec's first harness rows, not on its own.
-- [ ] **SPEC-169** (framed 2026-12-08) — [S] **Gate the slim wasm bundle's size.** The page ships the slim build
+- [ ] **SPEC-169** (designed 2026-12-08) — [S] **Gate the slim wasm bundle's size.** The page ships the slim build
   (`--no-default-features --features avif`, `pkg-slim`), but the CI size gate
   (`scripts/lib/wasm-artifact.mjs`, used by `demo-assemble.mjs` and `npm_smoke.mjs`) measures only
   the full build. `just wasm-size` on the slim build reports (raw 4,147,159 B, brotli 833,239 B at

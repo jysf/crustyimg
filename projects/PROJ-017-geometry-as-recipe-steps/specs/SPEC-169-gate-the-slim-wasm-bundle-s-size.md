@@ -7,7 +7,7 @@
 task:
   id: SPEC-169
   type: chore                      # epic | story | task | bug | chore
-  cycle: design  # frame | design | build | verify | ship
+  cycle: build  # frame | design | build | verify | ship
   blocked: false
   priority: medium
   complexity: S                    # S | M | L  (L means split it)
@@ -19,8 +19,8 @@ repo:
   id: crustyimg
 
 agents:
-  architect: claude-opus-4-7
-  implementer: claude-opus-4-7     # usually same Claude, different session
+  architect: claude-opus-5-5
+  implementer: claude-opus-5-5     # usually same Claude, different session
   created_at: 2026-12-08
 
 references:
@@ -328,33 +328,250 @@ new build in CI. The numbers above are already measured, so design has little le
    measures against it at its frame.
 4. **`ddphotos page parity` stays a non-required check.**
 
+## Design
+
+*Designed 2026-12-08 on `main` at `36cd4ca7`, Opus, in the same session as the build (maintainer
+ruling 1). Open-PR map taken 2026-12-08 14:01 PST (below).*
+
+### D1. The checker's shape: a new `scripts/wasm-slim-gate.mjs`
+
+A standalone script, not a slim mode factored out of `demo-assemble.mjs`. `demo-assemble.mjs` and
+`tests/npm_smoke.mjs` are not touched, so their output and exit codes cannot change and need no
+proof beyond `git diff --name-only` not listing them. The shared parts are already shared: the
+checker imports `WASM_NAME_SECTION_MAX`, `WASM_BROTLI_TOLERANCE` (through the new slim constants)
+and `nameSectionSize` from `scripts/lib/wasm-artifact.mjs`, and measures with node's
+`zlib.brotliCompressSync` at its defaults, as both full-gate callers do.
+
+- `node scripts/wasm-slim-gate.mjs <pkg dir>` reads `<pkg dir>/crustyimg_bg.wasm`, resolved against
+  the current directory. The argument is required: no default, so no caller can silently read
+  `pkg/`.
+- `node scripts/wasm-slim-gate.mjs --self-test` drives every path on synthetic bytes (D3).
+- No argument, or more than one: a usage line on stderr, exit 2.
+
+New constants in `wasm-artifact.mjs`, beside the full ones and with a note in the SPEC-122/128
+ledger style:
+
+```js
+export const WASM_SLIM_BROTLI_BASELINE = 836_841;
+export const WASM_SLIM_BROTLI_MAX = Math.round(WASM_SLIM_BROTLI_BASELINE * (1 + WASM_BROTLI_TOLERANCE));
+export const WASM_SLIM_BROTLI_MIN = Math.round(WASM_SLIM_BROTLI_BASELINE * (1 - WASM_BROTLI_TOLERANCE));
+```
+
+That is 878,683 and 794,999. The note says what the slim build is, where the figure came from
+(CI, `brotli -q 11`, seven `main` runs, until the gate's own node line replaces it), the re-derived
+floor (lean 558,167 B, 236,832 B under it), and that it is a second baseline, not a lever.
+
+### D2. Its lines (stdout on GREEN, stderr on RED)
+
+`<file>` is the path as given plus `/crustyimg_bg.wasm`, e.g.
+`target/ddphotos-parity/pkg-slim/crustyimg_bg.wasm`.
+
+- Pass, exit 0:
+  `slim-gate GREEN <file>: 837346 B brotli in 794999..878683 (0.06% from 836841), name 42 B`
+- Fail, exit 1, one line, every failing reason joined by `; ` in this order (name, floor,
+  ceiling):
+  `slim-gate RED <file>: <reason>[; <reason>]`
+  - name: `name section 897024 B > 4096 B: not the size-profiled build`
+  - floor: `558167 B brotli is under the slim floor 794999 B (836841 B -5%): is avif missing?`
+  - ceiling: `1315997 B brotli is over the slim band (794999..878683, 836841 B +-5%)`
+- Missing file, exit 1: `slim-gate RED <file>: no such file (run 'just wasm-build-slim' first)`
+- Usage, exit 2: `usage: node scripts/wasm-slim-gate.mjs <pkg dir> | --self-test`
+
+The floor and ceiling cannot both fire; the name check is independent of both, so the reachable
+multi-reason lines are name + floor and name + ceiling. The percentage is
+`((brotli - base) / base * 100).toFixed(2)`, signed as the frame's lines were.
+
+### D3. The self-test: `--self-test`, called first in the same CI step
+
+It writes synthetic modules into a fresh `mkdtemp` directory under `os.tmpdir()` (one subdirectory
+per case, removed in a `finally`), then **spawns the script itself** on each subdirectory
+(`process.execPath`, the script's own path, the subdirectory, `cwd` the repo root), so it drives the
+real CLI path: argument, path join, read, measure, print, exit code.
+
+A synthetic module is the 8-byte wasm header, then an optional custom section named `name` with a
+chosen payload of zeros (compressible, so it adds almost no brotli), then a custom section named
+`filler` of xorshift32 bytes (incompressible: node brotli of n such bytes measured n + 5 B, about
+200 ms for 1 MB). The brotli target is set by the filler size. **Every target is a literal**, not
+derived from the slim constants, so a mutant that moves the constants cannot move the fixture with
+them.
+
+The cases, each asserting the exit code and that its output line carries each expected reason (and
+no other):
+
+1. `in-band`: filler 836,841 B, no `name` → exit 0, `slim-gate GREEN`, `name 0 B`.
+2. `under-floor`: filler 700,000 B → exit 1, `under the slim floor`, not `over`, not `name section`.
+3. `over-ceiling`: filler 1,000,000 B → exit 1, `over the slim band`, not `under`, not `name
+   section`.
+4. `fat-name`: `name` payload 8,192 B of zeros, filler 836,841 B → exit 1, `name section 8192 B >
+   4096 B`, not `under`, not `over`.
+5. `fat-name-and-over`: `name` 8,192 B, filler 1,000,000 B → exit 1, both `name section` and `over
+   the slim band` (every reason printed).
+6. `missing`: an empty subdirectory → exit 1, `no such file`.
+7. `usage`: no argument → exit 2, `usage:`.
+8. `at-edges` (in-process, not spawned): `WASM_SLIM_BROTLI_MIN` is 794,999 and `WASM_SLIM_BROTLI_MAX`
+   is 878,683, asserted as literals against the module's exports. This pins the band itself;
+   cases 1–3 pin which side each check fires on.
+
+It prints `slim-gate self-test: <name> ok` per case and `slim-gate self-test: 8/8 ok`, exit 0; on a
+failure, `slim-gate self-test: <name> FAILED: <why>` for every failing case and exit 1 at the end
+(all cases run, so one run gives the whole red set).
+
+Case 8 means a deliberate baseline move edits two literals in the self-test as well as the
+constant. That is the point: the move is visible in the diff twice.
+
+### D4. Coverage map (AGENTS §15, shapes × reads)
+
+The one input is the path argument; the reads are "exists", "read bytes", "walk sections",
+"brotli".
+
+- Argument missing → usage, exit 2 (case 7).
+- Directory missing, or file missing in an existing directory → `no such file`, exit 1 (case 6
+  covers the file; a missing directory takes the same `readFileSync` ENOENT branch, no row needed).
+- Regular file → cases 1–5.
+- Symlink to a file → `readFileSync` follows it; that is the wanted behaviour (no row: no branch
+  differs).
+- Dangling symlink → ENOENT, same as missing (no row).
+- Directory where the file should be (`crustyimg_bg.wasm/`) → EISDIR. The script reports any read
+  error as RED with the error's code, exit 1; no row, since it cannot be green.
+- Truncated or non-wasm bytes → the section walker stops at the first malformed section
+  (`end > buf.length`) and the size check still runs on the bytes; a short file is far under the
+  floor, so it cannot be green (no row).
+- Predicate clauses, each with an input passing the other two: name (case 4), floor (case 2),
+  ceiling (case 3).
+- Between steps: the check runs before any copy, so a refusal leaves the destination as it was
+  (verified by the build's install refusal, AC-6). No write happens in the checker except the
+  self-test's temp dir, removed in `finally`.
+
+### D5. The real negative controls (build, each in its own `CARGO_TARGET_DIR` in the scratchpad)
+
+Through the `wasm-build` recipe, which carries the `justfile`'s `_wasm_profile`
+(`CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=true`),
+with `S` the scratchpad:
+
+- slim (green): `CARGO_TARGET_DIR=$S/t-slim just --set _wasm_features " --no-default-features --features avif" --set _wasm_out $S/pkg-slim wasm-build`, then `node scripts/wasm-slim-gate.mjs $S/pkg-slim`
+- lean (red, under the floor): `CARGO_TARGET_DIR=$S/t-lean just --set _wasm_features " --no-default-features" --set _wasm_out $S/pkg-lean wasm-build`, then the checker on `$S/pkg-lean`
+- full (red, over the ceiling): `CARGO_TARGET_DIR=$S/t-full just --set _wasm_out $S/pkg-full wasm-build`, then the checker on `$S/pkg-full`
+
+No profile variable is hand-copied. The stock profile is not
+built: case 4 drives the fat-name path.
+
+### D6. The `justfile` line
+
+```
+ddphotos-edit-install dir: wasm-build-slim
+    @node scripts/wasm-slim-gate.mjs pkg-slim
+    @node scripts/ddphotos-edit-install.mjs "{{dir}}" pkg-slim
+```
+
+`just` stops at the first line that exits non-zero, and the checker writes nothing, so a refusal
+leaves the destination untouched: no half-copied install. A GREEN line is printed before the copy.
+The hand-run `node scripts/ddphotos-edit-install.mjs <dir> [pkg]` stays unchecked (Out of scope).
+
+### D7. The CI step
+
+Placed **after `Edit page in headless Chrome`**, before `Clippy (wasm32 library)`: still after
+`Parity harness`, as ruled, but a slim-gate red then cannot skip the page step (whose implicit
+`if: success()` would skip it if the gate came first), so the parity and page steps report on their
+own.
+
+```yaml
+      # The slim bundle's size gate: the self-test drives the checker's red paths on
+      # synthetic bytes, then the real check reads the bundle the parity step built. It
+      # runs even after a failed step; after a failed build pkg-slim may be an older
+      # commit's (target/ comes back from the cache), so read it beside the parity step.
+      - name: Slim wasm size gate
+        if: ${{ !cancelled() }}
+        run: |
+          node scripts/wasm-slim-gate.mjs --self-test
+          node scripts/wasm-slim-gate.mjs target/ddphotos-parity/pkg-slim
+```
+
+The default `bash -e` shell stops at a red self-test, so a broken checker never reports on the
+real bundle.
+
+### D8. Mutants (each a one-match edit on a scratch copy of the file named; red set from one full `--self-test` run)
+
+- **M1 drop the floor check** (`scripts/wasm-slim-gate.mjs`):
+  `if (brotli < WASM_SLIM_BROTLI_MIN)` → `if (false)`. Expected killers: `under-floor`.
+- **M2 drop the ceiling check**: `if (brotli > WASM_SLIM_BROTLI_MAX)` → `if (false)`. Expected
+  killers: `over-ceiling`, `fat-name-and-over`.
+- **M3 drop the name check**: `if (name > WASM_NAME_SECTION_MAX)` → `if (false)`. Expected killers:
+  `fat-name`, `fat-name-and-over`.
+- **M4 compare against the full baseline** (`scripts/lib/wasm-artifact.mjs`):
+  `export const WASM_SLIM_BROTLI_BASELINE = 836_841;` →
+  `export const WASM_SLIM_BROTLI_BASELINE = WASM_BROTLI_BASELINE;`. Expected killers: `in-band`,
+  `over-ceiling`, `fat-name`, `at-edges` (and others whose reason sets change).
+- **M5 read `pkg/` instead of the path given** (`scripts/wasm-slim-gate.mjs`):
+  `resolve(pkgArg)` → `resolve(repoRoot, "pkg")`. Expected killers: every spawned case whose fixture
+  differs from whatever `pkg/` holds (in CI and a clean checkout `pkg/` is absent, so all of 1–5
+  read `no such file`).
+
+The expected killers are predictions; the build pastes the actual red set from the run.
+
 ## Inputs
 
-- **Files to read:** `path/to/file.ext` — why
-- **External APIs:** <name, docs link, auth>
-- **Related code paths:** `src/some/module/`
+- **Files to read:** `scripts/lib/wasm-artifact.mjs` (constants, `nameSectionSize`);
+  `scripts/demo-assemble.mjs` and `tests/npm_smoke.mjs` (the full gate's callers, for the message
+  shape; not edited); `justfile` (`wasm-build`, `_wasm_profile`, `wasm-build-slim`,
+  `ddphotos-parity`, `ddphotos-edit-install`); `.github/workflows/ci.yml` (`ddphotos-parity` job);
+  `decisions/DEC-066-wasm-bundle-size-levers.md`.
+- **External APIs:** none.
+- **Related code paths:** `scripts/`, `.github/workflows/ci.yml`.
 
 ## Outputs
 
-- **Files created:** `path/to/new.ext` — purpose
-- **Files modified:** `path/to/existing.ext` — what changes
-- **New exports:** <names and signatures>
-- **Database changes:** <migrations>
+- **Files created:** `scripts/wasm-slim-gate.mjs`: the checker and its `--self-test`.
+- **Files modified:**
+  - `scripts/lib/wasm-artifact.mjs`: `WASM_SLIM_BROTLI_BASELINE`/`_MAX`/`_MIN` and their note;
+    nothing else moves.
+  - `.github/workflows/ci.yml`: one step, `Slim wasm size gate`, in `ddphotos-parity` (D7).
+  - `justfile`: one line in `ddphotos-edit-install` (D6).
+- **New exports:** `WASM_SLIM_BROTLI_BASELINE`, `WASM_SLIM_BROTLI_MAX`, `WASM_SLIM_BROTLI_MIN`
+  (numbers).
+- **Database changes:** none.
 
 ## Acceptance Criteria
 
-Testable outcomes. Cover happy path, error cases, edge cases.
-
-- [ ] Criterion 1 (testable)
-- [ ] Criterion 2 (testable)
+- [ ] **AC-1** Nothing guards the slim build before the change: `/usr/bin/grep` over `ci.yml` and
+  `scripts/` finds no reader of `pkg-slim`'s size, and a lean build in `pkg-slim/` is copied by
+  `node scripts/ddphotos-edit-install.mjs <scratch> pkg-slim` without complaint. *Evidence: the
+  quoted grep and copy lines (red first).*
+- [ ] **AC-2** `node scripts/wasm-slim-gate.mjs --self-test` prints `8/8 ok`, exit 0. *Evidence:
+  the run's output and `$?`.*
+- [ ] **AC-3** The real slim build is GREEN, lean is RED under the floor, full is RED over the
+  ceiling, each through the real checker on its own target dir. *Evidence: the three lines and exit
+  codes (D5).*
+- [ ] **AC-4** Each mutant M1–M5 turns at least one self-test case red, on a copy shown to differ
+  (`cmp`, byte count) with the edit matched once. *Evidence: each red set, pasted from one full run.*
+- [ ] **AC-5** `just ddphotos-edit-install <scratch>` on the real slim build prints the GREEN line
+  and copies. *Evidence: the output and a listing of `<scratch>/vendor/`.*
+- [ ] **AC-6** With a lean `pkg-slim`, `just ddphotos-edit-install <scratch2>` prints the RED line,
+  exits non-zero, and `<scratch2>` is unchanged. *Evidence: the output, `$?`, and a before/after
+  listing (empty both times).* The recipe's `wasm-build-slim` dependency rebuilds `pkg-slim/`
+  first, so this control runs the recipe's two body lines by hand on a lean `pkg-slim/`
+  (`node scripts/wasm-slim-gate.mjs pkg-slim && node scripts/ddphotos-edit-install.mjs …`, the
+  same `&&` semantics `just` gives), or with `just --set` pointing the dependency at a lean build;
+  the build states which.
+- [ ] **AC-7** CI's `ddphotos page parity` job runs `Slim wasm size gate` and it is green, with the
+  self-test's `8/8 ok` and a GREEN line for `target/ddphotos-parity/pkg-slim`. *Evidence: the line
+  with run and job ids. If its brotli figure is not 836,841 B, the baseline moves to it in its own
+  commit with a ledger note quoting the run and job ids, and that run's line is quoted too.*
+- [ ] **AC-8** The full gate is unchanged: `git diff origin/main --name-only` lists only the five
+  files in Outputs plus the spec and timeline; the full constants' lines are untouched in the diff.
+  *Evidence: the name list and `git diff -U0` of `wasm-artifact.mjs` showing additions only.*
 
 ## Failing Tests
 
-Written during **design**, BEFORE build. The implementer's job in
-**build** is to make these pass.
-
-- **`path/to/test.file`**
-  - `"test description 1"` — asserts: ...
+- **`scripts/wasm-slim-gate.mjs --self-test`** (new; no file exists before the build, so every case
+  is red by absence)
+  - `"in-band"` — asserts: exit 0, `slim-gate GREEN`, `name 0 B`.
+  - `"under-floor"` — asserts: exit 1, `under the slim floor` only.
+  - `"over-ceiling"` — asserts: exit 1, `over the slim band` only.
+  - `"fat-name"` — asserts: exit 1, `name section 8192 B > 4096 B` only.
+  - `"fat-name-and-over"` — asserts: exit 1, both `name section` and `over the slim band`.
+  - `"missing"` — asserts: exit 1, `no such file`.
+  - `"usage"` — asserts: exit 2, `usage:`.
+  - `"at-edges"` — asserts: `WASM_SLIM_BROTLI_MIN === 794999`, `WASM_SLIM_BROTLI_MAX === 878683`.
 
 ## Implementation Context
 
@@ -364,31 +581,28 @@ into the spec since there is no separate receiving agent.*
 
 ### Decisions that apply
 
-- `DEC-NNN` — <one-line summary of why this matters here>
-- `DEC-MMM` — <one-line summary>
+- `DEC-066` — the size ledger and the profile fingerprint (`strip` → no `name` section). The slim
+  baseline is a second baseline in its ledger, not a lever. Its row and `affected_scope` (which
+  should gain `scripts/wasm-slim-gate.mjs` and `.github/workflows/ci.yml`) are **ship's** job; the
+  build touches no DEC.
+- `DEC-065` — the AVIF encoder is in the wasm build; the floor exists to catch its loss.
 
 ### Constraints that apply
 
-These constraints apply to the paths touched by this task (see
-`/guidance/constraints.yaml` for full text):
-
-- `constraint-id-1` — <one-line summary>
-- `constraint-id-2` — <one-line summary>
+- `one-spec-per-pr` — this branch carries SPEC-169 only.
+- No Rust, page, DEC or required-check change (Settled in the build prompt).
 
 ### Overlap with other open work
 
-Design writes this map from the other work's actual file lists, never from their specs or from
-memory: `gh pr list --state open --json number,title,files` and `git branch -r` (diff each pushed
-feature branch against `main`). Record the date and time it was taken. Open PRs keep changing, so
-the build re-runs both commands at its Step 0 and records any file the map missed.
-
-- `PR #NNN` (`<branch>`) — touches `<file>` that this spec also touches; <how they meet>
-- (or: none, as of <date time>)
+- none, as of 2026-12-08 14:01 PST (`gh pr list --state open --json number,title,files` returned no
+  open PR).
 
 ### Prior related work
 
-- `SPEC-YYY` (shipped) — <one-line summary, if relevant>
-- `PR #NNN` — <link, if relevant>
+- `SPEC-075` — the profile fingerprint in `wasm-artifact.mjs`.
+- `SPEC-122`, `SPEC-128` — the full baseline's two deliberate moves, each from the gate's own CI
+  figure; the style this spec's note and any baseline move follow.
+- `SPEC-161` — the slim build and `just ddphotos-edit-install`; found this gap at its frame.
 
 ### Out of scope (for this spec specifically)
 
@@ -410,7 +624,17 @@ necessary during build, create a new spec rather than expanding this one.
 
 ## Notes for the Implementer
 
-Gotchas, style preferences, reuse opportunities.
+- Comments plain: no SPEC/STAGE/DEC/PROJ ids in the checker's comments. The constant note in
+  `wasm-artifact.mjs` follows the file's existing ledger style, which does name specs.
+- What this makes false (AGENTS §15 sweep): `wasm-artifact.mjs`'s header says the fingerprint is
+  shared "by every gate"; still true. `ddphotos-edit-install.mjs`'s header doesn't mention a check
+  and stays unchanged (the check is in the recipe, not the script). The `ddphotos-parity` job's
+  page-step comment says it "runs only after a green parity step"; still true, since the new step
+  goes after it.
+- Brotli on the real slim build takes several seconds at node's default quality; that is fine in
+  CI (no new build) and on install.
+- If the node figure CI prints differs from 836,841 B, move the constant **and** the two `at-edges`
+  literals in one commit, with the ledger note.
 
 ---
 
