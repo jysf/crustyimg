@@ -105,10 +105,20 @@ jobs:
       # The edit page in a real headless Chrome (tests/ddphotos_page.mjs), against a fake
       # ddphotos site, with the slim wasm the parity step just built. It counts the worker's
       # renders and reads the CLI panel. ubuntu-latest ships Chrome; with none, the check
-      # fails rather than skips. It runs only after a green parity step: target/ comes back
-      # from the cache, so after a failed build pkg-slim could be an older commit's.
+      # fails rather than skips. It runs only after a green parity step: a failed build
+      # leaves no bundle to test.
       - name: Edit page in headless Chrome
         run: node tests/ddphotos_page.mjs --pkg target/ddphotos-parity/pkg-slim
+      # The slim bundle's size gate: the self-test drives the checker's red paths on
+      # synthetic bytes, then the real check reads the bundle the parity step built. It
+      # runs even after a failed step. When the parity step failed, the cached pkg-slim/
+      # holds no .wasm (the cache deletes the files it restores), so the gate says "no
+      # such file" and never reports another commit's bundle.
+      - name: Slim wasm size gate
+        if: ${{ !cancelled() }}
+        run: |
+          node scripts/wasm-slim-gate.mjs --self-test
+          node scripts/wasm-slim-gate.mjs target/ddphotos-parity/pkg-slim
       # Native clippy never compiles the wasm-only code, so lint it here.
       - name: Clippy (wasm32 library)
         if: ${{ !cancelled() }} # still lint when the parity step fails

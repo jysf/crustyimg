@@ -7,7 +7,7 @@
 task:
   id: SPEC-169
   type: chore                      # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: medium
   complexity: S                    # S | M | L  (L means split it)
@@ -56,6 +56,32 @@ cost:
       estimated_usd: 5.07
       rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
       note: "Measured at the last turn after the frame push (c222d401), from the session JSONL found by content, deduped by message.id (max output_tokens); 59 messages, all claude-opus-5-5, no subagents. Excludes this cost commit's own turn."
+    - cycle: design
+      date: 2026-12-08
+      model: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 1543758
+      tokens_breakdown:
+        input: 34
+        cache_creation: 86483
+        cache_read: 1438131
+        output: 19110
+      estimated_usd: 1.74
+      rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Design half of the one design+build session (maintainer ruling 1), split at the design push to main (7f7cc270, 22:0x UTC). From the session JSONL found by content, deduped by message.id (max output_tokens); 17 messages, all claude-opus-5-5, no subagents."
+    - cycle: build
+      date: 2026-12-08
+      model: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 3030232
+      tokens_breakdown:
+        input: 52
+        cache_creation: 26758
+        cache_read: 2987841
+        output: 15581
+      estimated_usd: 2.05
+      rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Build half, from the design push to the CI read on PR #284 (e20bc66c), same JSONL and method; 24 messages, no subagents. Measured before this Build Completion commit and its push, so it excludes their few turns; the session's final report gives the figure after the last push."
   totals:
     tokens_total: 0
     estimated_usd: 0
@@ -532,31 +558,31 @@ The expected killers are predictions; the build pastes the actual red set from t
 
 ## Acceptance Criteria
 
-- [ ] **AC-1** Nothing guards the slim build before the change: `/usr/bin/grep` over `ci.yml` and
+- [x] **AC-1** Nothing guards the slim build before the change: `/usr/bin/grep` over `ci.yml` and
   `scripts/` finds no reader of `pkg-slim`'s size, and a lean build in `pkg-slim/` is copied by
   `node scripts/ddphotos-edit-install.mjs <scratch> pkg-slim` without complaint. *Evidence: the
   quoted grep and copy lines (red first).*
-- [ ] **AC-2** `node scripts/wasm-slim-gate.mjs --self-test` prints `8/8 ok`, exit 0. *Evidence:
+- [x] **AC-2** `node scripts/wasm-slim-gate.mjs --self-test` prints `8/8 ok`, exit 0. *Evidence:
   the run's output and `$?`.*
-- [ ] **AC-3** The real slim build is GREEN, lean is RED under the floor, full is RED over the
+- [x] **AC-3** The real slim build is GREEN, lean is RED under the floor, full is RED over the
   ceiling, each through the real checker on its own target dir. *Evidence: the three lines and exit
   codes (D5).*
-- [ ] **AC-4** Each mutant M1–M5 turns at least one self-test case red, on a copy shown to differ
+- [x] **AC-4** Each mutant M1–M5 turns at least one self-test case red, on a copy shown to differ
   (`cmp`, byte count) with the edit matched once. *Evidence: each red set, pasted from one full run.*
-- [ ] **AC-5** `just ddphotos-edit-install <scratch>` on the real slim build prints the GREEN line
+- [x] **AC-5** `just ddphotos-edit-install <scratch>` on the real slim build prints the GREEN line
   and copies. *Evidence: the output and a listing of `<scratch>/vendor/`.*
-- [ ] **AC-6** With a lean `pkg-slim`, `just ddphotos-edit-install <scratch2>` prints the RED line,
+- [x] **AC-6** With a lean `pkg-slim`, `just ddphotos-edit-install <scratch2>` prints the RED line,
   exits non-zero, and `<scratch2>` is unchanged. *Evidence: the output, `$?`, and a before/after
   listing (empty both times).* The recipe's `wasm-build-slim` dependency rebuilds `pkg-slim/`
   first, so this control runs the recipe's two body lines by hand on a lean `pkg-slim/`
   (`node scripts/wasm-slim-gate.mjs pkg-slim && node scripts/ddphotos-edit-install.mjs …`, the
   same `&&` semantics `just` gives), or with `just --set` pointing the dependency at a lean build;
   the build states which.
-- [ ] **AC-7** CI's `ddphotos page parity` job runs `Slim wasm size gate` and it is green, with the
+- [x] **AC-7** CI's `ddphotos page parity` job runs `Slim wasm size gate` and it is green, with the
   self-test's `8/8 ok` and a GREEN line for `target/ddphotos-parity/pkg-slim`. *Evidence: the line
   with run and job ids. If its brotli figure is not 836,841 B, the baseline moves to it in its own
   commit with a ledger note quoting the run and job ids, and that run's line is quoted too.*
-- [ ] **AC-8** The full gate is unchanged: `git diff origin/main --name-only` lists only the five
+- [x] **AC-8** The full gate is unchanged: `git diff origin/main --name-only` lists only the five
   files in Outputs plus the spec and timeline; the full constants' lines are untouched in the diff.
   *Evidence: the name list and `git diff -U0` of `wasm-artifact.mjs` showing additions only.*
 
@@ -642,37 +668,61 @@ necessary during build, create a new spec rather than expanding this one.
 
 *Filled in at the end of the **build** cycle, before advancing to verify.*
 
-- **Branch:**
-- **PR (if applicable):**
-- **All acceptance criteria met?** yes/no
+- **Branch:** `ci/spec-169-slim-wasm-gate` (from the design commit `7f7cc270` on `main`)
+- **PR (if applicable):** #284 (draft), code at `e20bc66c`
+- **All acceptance criteria met?** yes
+  - AC-1 (red first): `/usr/bin/grep -rn "pkg-slim" .github/workflows/ci.yml scripts/` finds only the page step's `--pkg` argument, its comment, and `ddphotos-edit-install.mjs`'s usage comments; `/usr/bin/grep -rn "brotliCompressSync\|wasm-artifact\|WASM_BROTLI"` finds only `demo-assemble.mjs` (reads `pkg/`) and the module itself. A lean build (2,193,628 B raw) copied into `pkg-slim/` was installed by `node scripts/ddphotos-edit-install.mjs <scratch> pkg-slim` (unchanged from `main`): `edit page installed in …/dest-redfirst`, exit 0, `vendor/crustyimg_bg.wasm` 2193628 B.
+  - AC-2: `node scripts/wasm-slim-gate.mjs --self-test` → `slim-gate self-test: 8/8 ok`, exit 0 (Mac and CI).
+  - AC-3 (real builds, `just … wasm-build`, own `CARGO_TARGET_DIR` each, Mac):
+    - slim: `slim-gate GREEN …/pkg-slim/crustyimg_bg.wasm: 837346 B brotli in 794999..878683 (0.06% from 836841), name 42 B`, exit 0
+    - lean: `slim-gate RED …/pkg-lean/crustyimg_bg.wasm: 558167 B brotli is under the slim floor 794999 B (836841 B -5%): is avif missing?`, exit 1
+    - full: `slim-gate RED …/pkg-full/crustyimg_bg.wasm: 1315997 B brotli is over the slim band (794999..878683, 836841 B +-5%)`, exit 1
+  - AC-4: every mutant killed; red sets below.
+  - AC-5: `CARGO_TARGET_DIR=<scratch>/t-slim just ddphotos-edit-install <scratch>/dest-ok` → `slim-gate GREEN pkg-slim/crustyimg_bg.wasm: 837346 B brotli in 794999..878683 (0.06% from 836841), name 42 B` then `edit page installed in …/dest-ok`, exit 0; `vendor/` holds `crustyimg_bg.wasm` 4173568 B and `crustyimg.js`.
+  - AC-6: with the lean build in `pkg-slim/`, the recipe's two body lines by hand (`node scripts/wasm-slim-gate.mjs pkg-slim && node scripts/ddphotos-edit-install.mjs <scratch>/dest-refuse pkg-slim`; the recipe's `wasm-build-slim` dependency hard-codes the avif features, so `just --set` cannot feed it a lean build) → `slim-gate RED pkg-slim/crustyimg_bg.wasm: 558167 B brotli is under the slim floor 794999 B (836841 B -5%): is avif missing?`, exit 1; `dest-refuse` had 0 entries before and 0 after.
+  - AC-7: run 48172880580, job 147855274899 (`ddphotos page parity (native vs wasm)`, pass): `slim-gate self-test: 8/8 ok` and `slim-gate GREEN target/ddphotos-parity/pkg-slim/crustyimg_bg.wasm: 836841 B brotli in 794999..878683 (0.00% from 836841), name 42 B`. The node figure equals the CLI baseline (`brotli: 0.80 MB (836841 B)` in the same job's `Parity harness`), so **the baseline did not move**. Every other check on the PR passed or skipped.
+  - AC-8: `git diff --name-only origin/main` at `e20bc66c`: `.github/workflows/ci.yml`, `justfile`, `scripts/lib/wasm-artifact.mjs`, `scripts/wasm-slim-gate.mjs`; `wasm-artifact.mjs`'s diff is 20 added lines, 0 removed (full constants untouched).
+- **Mutants** (each a one-match edit on a scratch copy of `scripts/` (gate + `lib/`), `cmp` showing the difference, red set pasted from one full `--self-test` run of the copy):
+  - M1 drop floor, `if (brotli < WASM_SLIM_BROTLI_MIN)` → `if (false)`: matches=1; differ at char 2839, line 71; 8236 → 8212 B. Red: `under-floor` (exit 0, wanted 1). 7/8.
+  - M2 drop ceiling, `if (brotli > WASM_SLIM_BROTLI_MAX)` → `if (false)`: matches=1; char 3006, line 74; 8236 → 8212 B. Red: `over-ceiling`, `fat-name-and-over`. 6/8.
+  - M3 drop name, `if (name > WASM_NAME_SECTION_MAX)` → `if (false)`: matches=1; char 2695, line 68; 8236 → 8213 B. Red: `fat-name`, `fat-name-and-over`. 6/8.
+  - M4 full baseline, `export const WASM_SLIM_BROTLI_BASELINE = 836_841;` → `= WASM_BROTLI_BASELINE;` in `wasm-artifact.mjs`: matches=1; char 5697, line 90; 7047 → 7060 B. Red: `in-band`, `over-ceiling`, `fat-name`, `fat-name-and-over`, `at-edges`. 3/8.
+  - M5 read `pkg/`, `resolve(pkgArg)` → `resolve(repoRoot, "pkg")`: matches=1; char 2176, line 52; 8236 → 8245 B. Red: `in-band`, `under-floor`, `over-ceiling`, `fat-name`, `fat-name-and-over`. 3/8.
 - **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
-- **Files this diff touches** — **list every one**, with a phrase on what changed
-  in each. Not "src/foo and tests": the enumeration is what a verify cycle diffs
-  the real change against, and what tells you whether every affected `DEC-*` has
-  the path in its `affected_scope`. SPEC-122's Deviations claimed "`src/operation`
-  and `tests/` only" and was wrong by two `scripts/` files, which left
-  `affected_scope` blind; SPEC-124's build added this section by hand after that
-  lesson and still listed 8 of its 9 files. It is a checklist because it is easy
-  to get wrong from memory — build it from `git diff --name-only`, not recall.
-  - `path/to/file` — <what changed>
+  - none (DEC-066's ledger row and `affected_scope` are ship's)
+- **Files this diff touches** (from `git diff --name-only origin/main`):
+  - `scripts/wasm-slim-gate.mjs` — new: the checker and its `--self-test`
+  - `scripts/lib/wasm-artifact.mjs` — `WASM_SLIM_BROTLI_BASELINE`/`_MAX`/`_MIN` and their ledger note
+  - `.github/workflows/ci.yml` — `Slim wasm size gate` step in `ddphotos-parity`
+  - `justfile` — gate line in `ddphotos-edit-install`
+  - `projects/PROJ-017-geometry-as-recipe-steps/specs/SPEC-169-gate-the-slim-wasm-bundle-s-size.md` — this Build Completion, AC ticks, cost entries, cycle
 - **Deviations from spec:**
-  - [list]
+  - The self-test's `usage` case first asserted the output did not contain `slim-gate`; the usage line names `wasm-slim-gate.mjs`, so it failed on the first run. Changed to `not: ["RED", "GREEN"]` before the commit.
+  - AC-6 ran the recipe's two body lines by hand, as the AC allowed (the dependency rebuilds with avif).
+  - The timeline's `design + build` line stays `[~]` on `main`; per AGENTS §13 the mark lands on `main` at verify/ship, not on this branch.
 - **Follow-up work identified:**
-  - [any new specs for the stage's backlog]
+  - At ship: DEC-066's ledger row for the slim baseline, and its `affected_scope` gaining `scripts/wasm-slim-gate.mjs` and `.github/workflows/ci.yml`; STAGE-060's size criterion naming the slim gate (already in scope for ship).
+
+- **Punch list** (commit `420222af`, on the PR's branch):
+  - Both CI comments about a stale bundle were wrong: the cache action deletes the regular files it restores under `target/ddphotos-parity/`, so a failed parity step leaves a `pkg-slim/` with no `.wasm`. The gate step's comment now says it reports "no such file" then; the page step's comment keeps its conclusion (it runs only after a green parity step) with the reason "a failed build leaves no bundle to test".
+  - The decision is now a pure `reasons({ brotli, name })` that `check()` calls; the CLI's output and exit codes are unchanged (three inputs, before/after diff empty).
+  - `at-edges` keeps its name and now drives `reasons` in-process: brotli 794998 red, 794999 green, 878683 green, 878684 red; name 4096 green, 4097 red; plus the three constants as literals.
+  - The self-test's comment on the zeroed `name` section now says brotli adds about its own size for it (8,192 B adds 8,195 B), not "almost nothing".
+  - Killed: verify's survivors V1 (`<` to `<=` at the floor) and V2 (`>` to `>=` at the ceiling) go red at `at-edges` (7/8); the name `>` to `>=` goes red at `at-edges` (7/8); M1 (floor dropped) goes red at `under-floor` and `at-edges` (6/8).
+  - CI lines: see the PR; filled in below if the run had finished when this was written.
 
 ### Build-phase reflection (3 questions, short answers)
 
 Process-focused: how did the build go? What friction did the spec create?
 
 1. **What was unclear in the spec that slowed you down?**
-   — <answer>
+   — Little. "A new step after `Parity harness`" left open whether directly after; directly after would let a gate red skip the page step, so it went after the page step (D7).
 
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
+   — That `wasm-build-slim` hard-codes its features, so the install refusal cannot be driven through `just` with a lean build; the design caught it in AC-6, but the frame's "refuses" control assumed it could.
 
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Write the self-test's negative string assertions against the actual usage text before running it; a `not` that matches the script's own name is a self-inflicted red.
 
 ---
 

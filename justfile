@@ -366,6 +366,7 @@ demo-serve port="8080": demo-build
 # See integrations/ddphotos/README.md.
 # Install the ddphotos edit page into a ddphotos site (or any folder)
 ddphotos-edit-install dir: wasm-build-slim
+    @node scripts/wasm-slim-gate.mjs pkg-slim
     @node scripts/ddphotos-edit-install.mjs "{{dir}}" pkg-slim
 
 # The demo's earned verdict (SPEC-077, SPEC-078): serve it, load it in a REAL headless
