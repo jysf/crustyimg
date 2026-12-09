@@ -27,6 +27,8 @@ affected_scope:
   - "justfile"
   - "tests/wasm_roundtrip.rs"
   - "scripts/lib/wasm-artifact.mjs"
+  - "scripts/wasm-slim-gate.mjs"
+  - ".github/workflows/ci.yml"
 
 tags:
   - wasm
@@ -97,6 +99,10 @@ Deltas are against the row's stated base, not against each other.
 | `panic = "abort"` | **0 B** — `wasm32-unknown-unknown` already defaults to it (`rustc --print cfg`) |
 | `lto = "fat"` alone (cu=16) | **+1,450 B** — LTO without `codegen-units = 1` is worse than useless |
 | `wasm-opt -Oz` vs `-O` | +2,385 B brotli (−34 KB raw) — and both are worse than off |
+
+### A second baseline: the slim build (SPEC-169, 2026-12-08)
+
+The slim build (`--no-default-features --features avif`, `pkg-slim/`) is the bundle the ddphotos edit page loads. Its brotli baseline is 836,841 B (CI's `brotli -q 11` on seven `main` runs, and the gate's node brotli on run 48172880580), with the same ±5% band as the full build: 794,999..878,683 B. A lean build (558,167 B) falls under the floor and the full build (1,315,149 B on CI) over the ceiling. The full gate never reads `pkg-slim/`, which is why the slim build needs its own: `scripts/wasm-slim-gate.mjs` reads the constants in `scripts/lib/wasm-artifact.mjs`.
 
 ## Alternatives Considered
 

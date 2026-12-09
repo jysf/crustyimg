@@ -758,3 +758,12 @@ ideas:
     likely_home: null
     gate: "diamond-exif M1 (a stable exif-core API, so the exact pin can become caret under DEC-079), and exif-core following SPEC-156's APP14 rule or crustyimg guarding it before the call"
     notes: "Measured at exif-core 0.2.0-alpha.2: 5 of 1,465 tests fail on the swap (two guard SPEC-156); +1 crate, cargo deny unchanged; wasm +287 B raw (unreachable). Two shipped bugs found on the way, independent of this idea: clean --gps and set destroy Nikon MakerNote previews and drop a Leica MakerNote tag; strip leaves Multi-Picture images after EOI (0.29-1.0 MB on 5 of 13 camera JPEGs). The list of asks for diamond-exif is in the note's section 9."
+
+  - id: slim-gate-wiring-is-unchecked
+    title: "Nothing checks that the slim gate is still wired in"
+    status: proposed
+    source: "2026-12-08 SPEC-169 verify (PR #284)"
+    home: null
+    likely_home: "PROJ-017 STAGE-060"
+    gate: null
+    notes: "Three mutants verify drove that no check catches: the justfile gate line moved after the copy in ddphotos-edit-install, or removed; and the CI step's --self-test line dropped. A wiring check (a test that reads the justfile recipe and ci.yml and asserts the order) would catch all three. Not a defect: the gate itself is correct and runs today."

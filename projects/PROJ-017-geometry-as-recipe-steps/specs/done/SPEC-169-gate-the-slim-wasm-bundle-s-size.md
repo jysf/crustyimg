@@ -7,7 +7,7 @@
 task:
   id: SPEC-169
   type: chore                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: medium
   complexity: S                    # S | M | L  (L means split it)
@@ -73,19 +73,58 @@ cost:
       date: 2026-12-08
       model: claude-opus-5-5
       interface: claude-code
-      tokens_total: 3030232
+      tokens_total: 3885484
       tokens_breakdown:
-        input: 52
-        cache_creation: 26758
-        cache_read: 2987841
-        output: 15581
-      estimated_usd: 2.05
+        input: 64
+        cache_creation: 34153
+        cache_read: 3826410
+        output: 24857
+      estimated_usd: 2.75
       rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
-      note: "Build half, from the design push to the CI read on PR #284 (e20bc66c), same JSONL and method; 24 messages, no subagents. Measured before this Build Completion commit and its push, so it excludes their few turns; the session's final report gives the figure after the last push."
+      note: "Build half of the one design+build session, re-measured at ship (was 3,030,232 tokens / $2.05, taken before the Build Completion commit; the session reported $2.51 at its last turn). From the first message after the design push (7f7cc270, 22:03:15Z) to the session's end, 30 messages, all claude-opus-5-5, no subagents; deduped by message.id (max output_tokens). The design half re-derived the same way reproduces its entry exactly (17 messages, 1,543,758 tokens)."
+    - cycle: verify
+      date: 2026-12-08
+      model: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 2738218
+      tokens_breakdown:
+        input: 54
+        cache_creation: 104234
+        cache_read: 2607576
+        output: 26354
+      estimated_usd: 2.61
+      rates: "Opus $5/$25 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Added at ship. Session verify-spec-169 (PUNCH LIST verdict at 3b403f1d); 27 messages, all claude-opus-5-5, no subagents; deduped by message.id (max output_tokens). The session reported $2.34 at its last turn; the transcript measures $2.61."
+    - cycle: punchlist
+      date: 2026-12-08
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 1641296
+      tokens_breakdown:
+        input: 44
+        cache_creation: 67489
+        cache_read: 1563699
+        output: 10064
+      estimated_usd: 0.87
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Added at ship. Session punch-spec-169 (420222af + a97a1547); 21 messages, all claude-sonnet-5-5, no subagents; deduped by message.id (max output_tokens). The session reported $0.79; the transcript measures $0.87."
+    - cycle: ship
+      date: 2026-12-09
+      model: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 1357266
+      tokens_breakdown:
+        input: 34
+        cache_creation: 72386
+        cache_read: 1273810
+        output: 11036
+      estimated_usd: 0.82
+      rates: "Sonnet $3/$15 per MTok; cache_creation x1.25, cache_read x0.10 of input"
+      note: "Provisional, measured before the ship commit's push; deduped by message.id (max output_tokens), no subagents. Replaced by the figure after the last push if it moved."
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 17730596
+    estimated_usd: 13.86
+    session_count: 6
 ---
 
 # SPEC-169: Gate the slim wasm bundle's size
@@ -531,6 +570,12 @@ real bundle.
   `resolve(pkgArg)` → `resolve(repoRoot, "pkg")`. Expected killers: every spawned case whose fixture
   differs from whatever `pkg/` holds (in CI and a clean checkout `pkg/` is absent, so all of 1–5
   read `no such file`).
+- **V1 floor `<` → `<=`** (added at ship): survived 8/8 at `3b403f1d` (verify); red at `at-edges`, 7/8, after the punch list.
+- **V2 ceiling `>` → `>=`** (added at ship): survived 8/8 at `3b403f1d` (verify); red at `at-edges`, 7/8, after the punch list.
+- **Name `>` → `>=`** (added at ship): red at `at-edges`, 7/8, after the punch list (punch list).
+- **`justfile` gate line moved after the copy, or removed** (added at ship): uncaught by any check (verify).
+- **CI step's `--self-test` line dropped** (added at ship): uncaught (verify).
+- **CI step pointed at `pkg/`** (added at ship): caught by the gate itself, `no such file` (verify).
 
 The expected killers are predictions; the build pastes the actual red set from the run.
 
@@ -598,6 +643,7 @@ The expected killers are predictions; the build pastes the actual red set from t
   - `"missing"` — asserts: exit 1, `no such file`.
   - `"usage"` — asserts: exit 2, `usage:`.
   - `"at-edges"` — asserts: `WASM_SLIM_BROTLI_MIN === 794999`, `WASM_SLIM_BROTLI_MAX === 878683`.
+    (at ship: since the punch list it also drives `reasons()` at 794998, 794999, 878683 and 878684, and name 4096 and 4097.)
 
 ## Implementation Context
 
@@ -732,10 +778,10 @@ Process-focused: how did the build go? What friction did the spec create?
 from the process-focused build reflection above.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Four things, from the evidence. (a) One design+build cycle on Opus, by ruling: design $1.74 plus build $2.75 (re-measured; the build's own report said $2.51) is $4.49 in one session, against SPEC-168's separate design ($6.31) and build ($1.97). Build raised no spec question and matched the design, with one self-inflicted red; but verify then found the unpinned edges the design's `at-edges` should have pinned, so the evidence shows one cycle was cheap and does not show it was riskier or safer. (b) The CI comments' false reason. Both comments said a failed build could leave an older commit's `pkg-slim` in the cache; verify showed rust-cache deletes the regular files and saves only on success, so the gate reads `no such file`. §15's rule, "a build that reports a fact about the repo ... shows the command that established it", is worded for repo facts and spec mismatches; a claim about another tool's behaviour in a comment is neither, so it would not have caught this as written. (c) The unpinned edges. The design's coverage map counted the floor and ceiling as covered because `at-edges` asserted the two constants, but no input was driven at 794,998/794,999 or 878,683/878,684, so `<` to `<=` and `>` to `>=` moved freely (survived 8/8). At design, listing each mutant of each comparison operator beside the case that kills it would have shown the empty cell. (d) Cost. Through the punch list $13.04 (frame $5.07, design $1.74, build $2.75, verify $2.61, punch list $0.87), against SPEC-168's $17.73 through verify and SPEC-167's $44.84 through its punch list. Reported figures ran under the transcripts for build, verify and punch list ($2.51/$2.34/$0.79 against $2.75/$2.61/$0.87), always from measuring before the session's last turns.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer>
+   — Proposed, not applied. I read AGENTS §15-16, `guidance/constraints.yaml`, HANDOFF and SPEC-168's reflection. (i) "A comment that explains why states only what the build drove or cites": §15's repo-fact rule does not cover it (a comment about a cache action is not a repo fact or a spec mismatch), and nothing else does; propose widening that rule to "a fact about the repo or about a tool the repo relies on, in a report or in a comment that gives a reason". (ii) "A boundary check in a self-test drives the value on each side of each edge, not just the constant": nothing in §15-16 or the constraints covers it; propose it as a design-cycle rule for coverage maps (a comparison's edge is covered only by a case that drives both neighbours). No DEC changes; DEC-066's note for the slim baseline is applied.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No spec. One idea is filed, `slim-gate-wiring-is-unchecked` (proposed): three mutants verify drove that nothing catches, the `justfile` gate line moved or removed and the CI step's `--self-test` line dropped. STAGE-060's remaining entries stay Straighten (waits for STAGE-059) and the test-bed round. The full gate's 13,865 B headroom stays as ruled: the next spec that adds Rust to the wasm build measures against it at frame.

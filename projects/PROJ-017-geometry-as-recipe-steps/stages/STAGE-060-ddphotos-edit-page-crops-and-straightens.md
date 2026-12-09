@@ -60,8 +60,13 @@ spec ships; the straighten half waits for STAGE-059.
   are size-independent.
 - The test bed's browser checks cover both controls on dev, static and apache, as #227's
   rounds did.
-- The wasm bundle stays inside its size gate (`just wasm-size`), with the growth from the
-  new ops stated.
+- The wasm bundle stays inside its size gates, with the growth from the new ops stated
+  (updated at SPEC-169's ship, 2026-12-09). There are two gates: the full build's
+  (`scripts/lib/wasm-artifact.mjs`, read by `demo-assemble.mjs` and `npm_smoke.mjs`) and the
+  slim build's, which is the bundle the edit page loads (`scripts/wasm-slim-gate.mjs`, run in
+  CI's `ddphotos page parity` job and by `just ddphotos-edit-install`). Growth so far: slim
+  brotli +807 B on CI from this stage's own specs (+185 SPEC-163, +622 SPEC-165), +0.10%; later
+  specs add theirs.
 
 ## Scope
 
@@ -234,7 +239,7 @@ In build order.
   which recipe text moved. A comment in `tests/ddphotos_parity.mjs` also says "P1-P5" though there
   is no P1. Give each check its own label and fix the comment; no behaviour change. Found by
   SPEC-142's re-verify. Do it alongside the crop spec's first harness rows, not on its own.
-- [ ] **SPEC-169** (designed 2026-12-08) — [S] **Gate the slim wasm bundle's size.** The page ships the slim build
+- [x] **SPEC-169** (merged 2026-12-09, PR #284) — [S] **Gate the slim wasm bundle's size.** The page ships the slim build
   (`--no-default-features --features avif`, `pkg-slim`), but the CI size gate
   (`scripts/lib/wasm-artifact.mjs`, used by `demo-assemble.mjs` and `npm_smoke.mjs`) measures only
   the full build. `just wasm-size` on the slim build reports (raw 4,147,159 B, brotli 833,239 B at
@@ -248,7 +253,7 @@ In build order.
   lands before the debounced preview), so asserting that order may beat a time bound; SPEC-166 named a smaller
   copy as the fallback. Found at SPEC-167's build and verify.
 
-**Count:** 9 resolved (8 shipped specs, 1 folded) / 1 active / 2 pending — re-derived 2026-12-08 at SPEC-169's frame, over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (8), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (1) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (2)
+**Count:** 10 resolved (9 shipped specs, 1 folded) / 0 active / 2 pending — re-derived 2026-12-09 at SPEC-169's ship, over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (9), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (0) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (2)
 
 ## Design Notes
 
