@@ -24,4 +24,4 @@ Cycle prompts live in `prompts/SPEC-169-<cycle>.md`.
   Both CI comments corrected; the decision is now a pure `reasons()`, and `at-edges` drives 794998/794999/878683/878684
   and name 4096/4097 in-process. V1, V2 and the name `>=` mutant now go red; CLI output byte-identical. $0.79.
 - [x] **merge** (2026-12-09, maintainer) — PR #284 as 0ec037bf, head 6ec91c44 (a merge of `main` into the branch; no code differs from a97a1547, the punch list's last commit).
-- [x] **ship** (`prompts/SPEC-169-ship.md`, Sonnet, 2026-12-09): merged as 0ec037bf, PR #284; total cost $13.86 through ship.
+- [x] **ship** (`prompts/SPEC-169-ship.md`, Sonnet, 2026-12-09): merged as 0ec037bf, PR #284; total cost $14.18 through ship.
