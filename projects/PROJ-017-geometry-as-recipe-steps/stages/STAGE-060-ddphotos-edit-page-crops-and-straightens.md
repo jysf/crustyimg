@@ -25,20 +25,24 @@ value_contribution:
     with it, it is demonstrated by its first consumer.
   delivers:
     - "Crop on the ddphotos edit page: free-form and aspect presets"
-    - "Straighten on the ddphotos edit page: an angle control with crop-to-fit"
     - "A recipe from the page that the CLI replays on the full-size original, proven by a native-vs-wasm parity test"
   explicitly_does_not:
     - "Save the edit next to the photo (roadmap row 6b, recipe sidecars)"
     - "Add anything to ddphotos itself. The page stays a static add-on; an Edit button in the lightbox is Doug's call"
+    - "Straighten on the page. It moved to STAGE-059 on 2026-12-09 (maintainer), so this stage can close with crop"
     - "Add flip, pad or trim to the page. They're available in the recipe, but a photo owner rarely reaches for them, and each control is UI to maintain"
 ---
 
-# STAGE-060: The ddphotos edit page crops and straightens, and its recipe replays on the original
+# STAGE-060: The ddphotos edit page crops, and its recipe replays on the original
+
+> **Re-scoped 2026-12-09 (maintainer).** This stage was "crops and straightens". Its "Straighten on
+> the page" entry moved to STAGE-059, which now owns straighten from the engine to the page, so this
+> stage closes with crop and the test-bed round. The file name keeps the old wording.
 
 ## What This Stage Is
 
-When this stage ships, the edit page (`integrations/ddphotos/edit/`) has a crop control and a
-straighten control beside its resize and watermark controls. The preview, the finished copy
+When this stage ships, the edit page (`integrations/ddphotos/edit/`) has a crop control beside
+its resize and watermark controls. The preview, the finished copy
 and the "run this on the original" recipe all agree, and a test proves the recipe means the
 same thing to the native CLI as to the page.
 
@@ -46,19 +50,18 @@ same thing to the native CLI as to the page.
 
 The page is the reason PROJ-017 is framed now (roadmap row 5, rewritten in #219), and its
 test bed went green on 2026-10-29 (#227). The crop half can start as soon as STAGE-058's crop
-spec ships; the straighten half waits for STAGE-059.
+spec ships. (The straighten half moved to STAGE-059 on 2026-12-09.)
 
 ## Success Criteria
 
-- The page offers crop with free-form drag and presets (at least 1:1, 4:5, 3:2, 16:9), and a
-  straighten angle control (about ±15°) defaulting to `crop-to-fit`.
+- The page offers crop with free-form drag and presets (at least 1:1, 4:5, 3:2, 16:9). (The
+  straighten control moved to STAGE-059 on 2026-12-09.)
 - The recipe the page shows carries crop in size-independent units (STAGE-058's unit DEC) and
   in the right place in the step order relative to `resize`.
 - A parity test runs the page's emitted recipe through native `crustyimg apply` and through
-  wasm `transform` on the same input. It asserts the outputs match (exactly for crop; within
-  a stated bound for straighten), and runs it again on a 4× larger copy to prove the units
+  wasm `transform` on the same input. It asserts the outputs match exactly for crop, and runs it again on a 4× larger copy to prove the units
   are size-independent.
-- The test bed's browser checks cover both controls on dev, static and apache, as #227's
+- The test bed's browser checks cover the crop control on dev, static and apache, as #227's
   rounds did.
 - The wasm bundle stays inside its size gates, with the growth from the new ops stated
   (updated at SPEC-169's ship, 2026-12-09). There are two gates: the full build's
@@ -228,11 +231,10 @@ In build order.
   `makeCopy` generation check (H22); no Escape binding; key steps of 1 and 10 copy pixels; H23 taken. See SPEC-167's
   "Maintainer rulings".
   **Shipped 2026-12-04:** PR #277 merged 2026-12-03 as `9d43738a` before verify; verify's punch list (4 wording items) merged as PR #279, `085859a1`. Findings filed: the idea `crop-box-loose-ends` and the entry "Make H14 hold on CI" below.
-- [ ] (not yet written) — [S] **Straighten on the page.** An angle control emitting a
-  `rotate` step in `crop-to-fit` mode, ordered before `crop` so a straighten-then-crop is the
-  natural flow. Parity rows within STAGE-059's stated bound. Waits for STAGE-059.
+- [x] (moved to STAGE-059, 2026-12-09, maintainer) — [S] **Straighten on the page.** An angle control
+  emitting a `rotate` step in `crop-to-fit` mode. It is now STAGE-059's last entry.
 - [ ] (not yet written) — [S] **Test-bed round and README.** Rerun the test bed's browser
-  checks on all three servers with the new controls. Update the README and the CLI panel's
+  checks on all three servers with the crop control. Update the README and the CLI panel's
   wording. Record the wasm size delta.
 - [x] (folded into SPEC-161) — [S] **Label the parity harness's table checks.** The three P5 checks
   (rows 4, 8, 12) all print `P5:`, so the closing count line shows `P5, P5, P5` and cannot say
@@ -253,7 +255,7 @@ In build order.
   lands before the debounced preview), so asserting that order may beat a time bound; SPEC-166 named a smaller
   copy as the fallback. Found at SPEC-167's build and verify.
 
-**Count:** 10 resolved (9 shipped specs, 1 folded) / 0 active / 2 pending — re-derived 2026-12-09 at SPEC-169's ship, over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (9), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (0) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (2)
+**Count:** 11 resolved (9 shipped specs, 1 folded, 1 moved) / 0 active / 1 pending — re-derived 2026-12-09 when straighten moved to STAGE-059, over the file, with `/usr/bin/grep -c '^- \[x\] \*\*SPEC-'` (9), `/usr/bin/grep -c '^- \[x\] (folded'` (1), `/usr/bin/grep -c '^- \[x\] (moved'` (1), `/usr/bin/grep -c '^- \[ \] \*\*SPEC-'` (0) and `/usr/bin/grep -c '^- \[ \] (not yet written)'` (1)
 
 ## Design Notes
 
@@ -268,7 +270,6 @@ In build order.
 
 ### Depends on
 - STAGE-058's `crop` spec and unit DEC (for crop)
-- STAGE-059 (for straighten)
 - The ddphotos test bed (#227)
 
 ### Enables

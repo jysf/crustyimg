@@ -25,6 +25,7 @@ value_contribution:
     - "`rotate` with any angle, in `expand` mode (a canvas that holds the whole rotated image, filled with a colour or transparent)"
     - "`rotate` in `crop-to-fit` mode (the largest axis-aligned rectangle inside the rotated image, so a straighten has no corners)"
     - "Resampling in linear light at the source's bit depth, checked against an independent implementation"
+    - "Straighten on the ddphotos edit page: an angle control with crop-to-fit (moved from STAGE-060 on 2026-12-09)"
   explicitly_does_not:
     - "Detect the horizon or suggest an angle. That's judgment, and smart-crop territory"
     - "Correct perspective or lens distortion"
@@ -72,6 +73,8 @@ verify.
   (a DEC if a dependency)
 - Both modes, the fill colour for `expand`, and transparency where the output allows it
 - `edit --rotate <degrees>` accepting any angle
+- The ddphotos edit page's straighten control, its parity rows, its test-bed checks and its
+  README lines (moved from STAGE-060 on 2026-12-09)
 
 ### Explicitly out of scope
 - Auto-straighten / horizon detection
@@ -101,7 +104,17 @@ In build order.
   trips. ⚡ This can fold into the first spec if design finds the first spec stays [M] with
   it. It's split out here so it can't be dropped quietly.
 
-**Count:** 0 shipped / 0 active / 3 pending
+- [ ] (not yet written) — [S] **Straighten on the page.** Moved from STAGE-060 on 2026-12-09
+  (maintainer), so straighten lives in one stage from the engine to the page. An angle control
+  (about ±15°) on the ddphotos edit page emitting a `rotate` step in `crop-to-fit` mode, ordered
+  before `crop` so a straighten-then-crop is the natural flow (the page's fixed step order:
+  `auto-orient` → `rotate` → `crop` → `resize` → `watermark`). Parity rows through
+  `tests/ddphotos_parity.mjs`, native `apply` against wasm `transform`, within this stage's
+  stated bound, including the 4× replay. The test bed's browser checks on dev, static and
+  apache, the page README and the CLI panel's wording, and the slim gate's size delta
+  (`scripts/wasm-slim-gate.mjs`). Waits for the `crop-to-fit` entry above.
+
+**Count:** 0 shipped / 0 active / 4 pending
 
 ## Design Notes
 
@@ -119,9 +132,11 @@ In build order.
 - STAGE-058: the `rotate` op, `crop`, and `pad`'s fill rule
 - SPEC-122 (shipped): the linear working buffer
 - ⚠ PROJ-015's working-type stage (not yet defined): see Why Now
+- STAGE-060 (for the page entry): the crop control, the parity harness and the test bed
 
 ### Enables
-- STAGE-060's straighten control
+- Straighten on the ddphotos edit page (this stage's last entry; it was STAGE-060's until
+  2026-12-09)
 
 ## Stage-Level Reflection
 

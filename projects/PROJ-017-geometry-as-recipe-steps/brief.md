@@ -126,12 +126,13 @@ Ordered by dependency. Specs inside each stage are listed in build order.
 
 - [x] STAGE-058 (shipped 2026-11-13) — Lossless geometry: crop, quarter-turn rotate, flip, pad, trim, and their `edit` flags
 - [ ] STAGE-059 (proposed) — Straighten: rotate by any angle, resampled in linear light, crop-to-fit or expand
-- [ ] STAGE-060 (active) — The ddphotos edit page crops and straightens, and its recipe replays on the original
+- [ ] STAGE-060 (active) — The ddphotos edit page crops, and its recipe replays on the original (straighten moved to STAGE-059, 2026-12-09)
 
 **Count:** 1 shipped / 1 active / 1 pending
 
-STAGE-060's crop half can start once STAGE-058's crop spec ships. Its straighten half
-waits for STAGE-059.
+STAGE-060's crop half can start once STAGE-058's crop spec ships. **2026-12-09 (maintainer):**
+its straighten half, "Straighten on the page", moved to STAGE-059 as that stage's last entry, so
+STAGE-060 closes with crop and the test-bed round, and straighten lives in one stage.
 
 ### Build order
 
@@ -154,8 +155,8 @@ files).
 | 9 | 059 | Any-angle `rotate`, `expand` mode, the resampler | M | 4, and ⚠ PROJ-015's working-type stage |
 | 10 | 059 | `crop-to-fit` mode | S | 9 |
 | 11 | 059 | Linear-light control and depth/alpha tests | S | 9 |
-| 12 | 060 | Straighten on the ddphotos page | S | 10, 7 |
-| 13 | 060 | Test-bed round, README, wasm size delta | S | 12 |
+| 12 | 059 | Straighten on the ddphotos page (moved from 060, 2026-12-09) | S | 10, 7 |
+| 13 | 060 | Test-bed round, README, wasm size delta (crop only since 2026-12-09) | S | 7 |
 
 Total: 13 specs (3 M, 10 S). Lines 1–8 need nothing outside this project.
 
