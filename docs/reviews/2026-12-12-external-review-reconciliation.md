@@ -186,7 +186,7 @@ Also tell `cargo install` users to pass `--locked` (Homebrew and cargo-dist bina
 | 1. Cache integrity | Yes | every hit re-verifies the entry's payload hash (`cache.rs:52-57`) |
 | 2. Lockfile consistency | Yes | `build --check`, exit 7 on drift |
 | 3. Independent regeneration | **Yes, undocumented as such** | `build --check --no-cache` (D1, D3: 32 outputs re-encoded, 2.9 s) |
-| 4. Cross-platform byte identity | **No, by decision** | DEC-059; `--strict` enforces same-`arch-os` only |
+| 4. Cross-platform byte identity | **No, by decision** | DEC-059. Same-target byte drift fails by default (exit 7); a cross-target difference is a note unless `--strict` makes it fail (`src/build/lock.rs:429-499`; `tests/build_lock.rs:301,340`). *Corrected 2026-12-13: this row first said `--strict` enforced same-target identity only.* |
 
 `docs/cli-reference.md:478` says `--check` "re-runs the build". On a warm cache it re-runs only
 the cache: D7's warm `--check` took 0.01 s. Two related gaps were already filed in STAGE-063:

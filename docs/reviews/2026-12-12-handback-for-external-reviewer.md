@@ -95,7 +95,9 @@ ignored and 16-bit is truncated.
 
 - **DEC-059.** Cross-arch byte identity is explicitly **not** promised:
   - a hash difference on a different `arch-os` is a note, not a failure
-  - `--strict` enforces same-target identity only
+  - same-target byte drift fails `--check` by default (exit 7); `--strict` makes a
+    cross-target difference fail too (`src/build/lock.rs:429-499`). *Corrected 2026-12-13:
+    this line first said `--strict` enforced same-target identity only.*
   - the per-target goldens (`tests/recipe_corpus_output.rs`) already show 12 of 22 recipes
     differing across linux, macOS and Windows
 - **DEC-094/096.** The AVIF tile count is pinned to 1, so differently-cored machines write
