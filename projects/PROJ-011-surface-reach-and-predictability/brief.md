@@ -4,7 +4,7 @@
 
 project:
   id: PROJ-011
-  status: on_hold
+  status: active
   priority: high
   target_ship: null
 
@@ -132,11 +132,17 @@ single user-visible outcome instead. **Six measured defects were deliberately le
 - **The engineering-quality backlog** — three external review batches, STAGE-042's remainder, the
   `F32x4` cap gap. No user-facing thesis; it belongs in the correctness lane.
 
-> **On hold since 2026-11-25 (maintainer).** Its four review P1s (SPEC-154 to 157) and SPEC-162 have
-> shipped. STAGE-054 (7 open) and STAGE-063 (14 open, the 0.8.3 release line among them) are `on_hold`
-> with it, and every open item is small. PROJ-017 is the one active project, so `just status` shows it.
-> Resume by setting this brief and those two stages back to `active` (and PROJ-017 to `on_hold`, or
-> `just status` will show only the higher-numbered one).
+> **Active again since 2026-12-16 (maintainer), for the release line only.** It was on hold from
+> 2026-11-25 to 2026-12-16 behind PROJ-017, which is now `on_hold`.
+>
+> **What is active:** STAGE-063, scoped to the release and its five blockers. The release is
+> **0.9.0**, not 0.8.3, because the unreleased changes are breaking (RELEASING.md). The plan:
+> `docs/reviews/2026-12-13-revised-plan.md`.
+>
+> **What stays on hold:** STAGE-054 (7 open), and STAGE-063's other items unless that plan
+> schedules them.
+>
+> **Shipped while on hold:** the four review P1s (SPEC-154 to 157) and SPEC-162.
 
 ## Stage Plan
 
