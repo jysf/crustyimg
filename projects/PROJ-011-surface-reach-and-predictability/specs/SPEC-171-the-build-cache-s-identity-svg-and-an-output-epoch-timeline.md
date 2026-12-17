@@ -11,7 +11,7 @@ Cycle prompts live in `prompts/SPEC-171-<cycle>.md`.
   (cold exit 6, warm exit 0; a `main` build hits 0.8.2's entry). The scratch patch drives D1 to 6/6, the
   completeness test red on `fake-codec` and on a dropped `svg`, the tie red on a golden change, and the
   digest-only edit red only in a CI base diff. Four maintainer questions; macOS-only.
-- [ ] **design** — `prompts/SPEC-171-design.md` (not yet written; waits on the maintainer's answers to the frame's four questions)
+- [ ] **design** — `prompts/SPEC-171-design.md` (written 2026-12-17; carries the maintainer's four rulings, all as the frame recommended)
 - [ ] **build**
 - [ ] **verify**
 - [ ] **ship**
