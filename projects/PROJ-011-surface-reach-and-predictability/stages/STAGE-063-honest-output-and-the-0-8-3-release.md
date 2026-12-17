@@ -283,7 +283,7 @@ when SPEC-154 is framed. A frame may re-size, split or merge them.
   break downstream exhaustive matches (the CHANGELOG says so); whether to add `#[non_exhaustive]` before 1.0 is a
   maintainer call.
 
-- [ ] **SPEC-171** (reserved 2026-12-16; frame prompt `specs/prompts/SPEC-171-frame.md`) — [S] **0.9.0 blocker 3:
+- [ ] **SPEC-171** (framed 2026-12-17; GO, S; four maintainer questions in its `## Frame`) — [S] **0.9.0 blocker 3:
   the build cache's identity misses `svg` and has no output epoch.** From the 2026-12-12 external review (E02, E03;
   `docs/reviews/2026-12-13-revised-plan.md` §2). `feature_signature()` (`src/build/cache.rs`) lists `avif`, `heic`
   and `webp-lossy` but not `svg`, so a no-SVG binary exits 6 on a cold build and exit 0 once a default build has
@@ -291,7 +291,17 @@ when SPEC-154 is framed. A frame may re-size, split or merge them.
   build reused 0.8.2's cache entries (D2). Add `svg`, add an explicit `OUTPUT_EPOCH` to the key and the lockfile
   `[env]`, tie it to the golden corpus by a test, and state the bump as a review duty in AGENTS.md.
 
-**Count:** 8 shipped + 3 folded into SPEC-150 / 0 active / **15 pending** — 2026-11-28 (re-derived by grep counts of the backlog checkboxes above `### Items carried`: 26 in total, 11 ticked, 15 open; the terminal-refusal item added 2026-11-28; the three SPEC-150 fold-ins ticked, and item (2) of the SPEC-149 leftovers split out to its own line).
+- [ ] (not yet written) — [S] **Byte guards that the output epoch cannot see.** Filed by the SPEC-171 frame
+  (2026-12-17, its question 3). The golden tie pins pixels for 22 recipes but bytes only for PNG and lossless
+  WebP, and no decoder runs on its seeded fixtures. Three kinds of change move output bytes with only
+  AGENTS.md's review duty to catch them: lossy JPEG, WebP and AVIF bytes; a `Cargo.lock` bump of a codec, resize
+  or SVG crate; and any decode change. Two cheap guards: (a) lossy byte rows pinned on one CI target (the
+  flake risk is CPU-feature dispatch on new runner hardware); (b) a recorded `(crate, version)` list from
+  `Cargo.lock` for the byte-affecting crates, which fails when one moves without an `OUTPUT_EPOCH` bump. (b)
+  covers `--locked` builds only, and the full dependency fingerprint stays rejected (reconciliation E02).
+  Unscheduled: not a 0.9.0 blocker.
+
+**Count:** 8 shipped + 3 folded into SPEC-150 / 1 active (SPEC-171, in design) / **16 pending**. Re-derived 2026-12-17 from grep counts of the backlog checkboxes above `### Items carried`: 28 in total, 11 ticked, 17 open (SPEC-171 is one of the 17). Two items were added since 2026-11-28: SPEC-171 (2026-12-16), and the byte-guards item filed by its frame (2026-12-17).
 
 ### Items carried from STAGE-054 (full text, unchanged)
 
