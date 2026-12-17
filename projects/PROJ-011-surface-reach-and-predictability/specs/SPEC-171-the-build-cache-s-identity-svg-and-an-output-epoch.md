@@ -42,7 +42,18 @@ value_link: "0.9.0 blocker B3: one declared build gets one outcome in any cache 
 # See AGENTS.md §4 and docs/cost-tracking.md. interface: claude-code |
 # claude-ai | api | ollama | other.
 cost:
-  sessions: []
+  sessions:
+    - cycle: frame
+      agent: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 7945674
+      tokens_breakdown:
+        input: 130
+        output: 56112
+        cache_creation: 159891
+        cache_read: 7729541
+      estimated_usd: 6.27
+      note: "measured after the frame push from the session JSONL, deduped by message.id (max output_tokens); 65 messages, no subagents; Opus $5/$25, cache_creation x1.25, cache_read x0.10"
   totals:
     tokens_total: 0
     estimated_usd: 0
