@@ -283,6 +283,14 @@ when SPEC-154 is framed. A frame may re-size, split or merge them.
   break downstream exhaustive matches (the CHANGELOG says so); whether to add `#[non_exhaustive]` before 1.0 is a
   maintainer call.
 
+- [ ] **SPEC-171** (reserved 2026-12-16; frame prompt `specs/prompts/SPEC-171-frame.md`) — [S] **0.9.0 blocker 3:
+  the build cache's identity misses `svg` and has no output epoch.** From the 2026-12-12 external review (E02, E03;
+  `docs/reviews/2026-12-13-revised-plan.md` §2). `feature_signature()` (`src/build/cache.rs`) lists `avif`, `heic`
+  and `webp-lossy` but not `svg`, so a no-SVG binary exits 6 on a cold build and exit 0 once a default build has
+  filled the cache (D1). And nothing in the key moves when an encoder's output changes inside one version: a `main`
+  build reused 0.8.2's cache entries (D2). Add `svg`, add an explicit `OUTPUT_EPOCH` to the key and the lockfile
+  `[env]`, tie it to the golden corpus by a test, and state the bump as a review duty in AGENTS.md.
+
 **Count:** 8 shipped + 3 folded into SPEC-150 / 0 active / **15 pending** — 2026-11-28 (re-derived by grep counts of the backlog checkboxes above `### Items carried`: 26 in total, 11 ticked, 15 open; the terminal-refusal item added 2026-11-28; the three SPEC-150 fold-ins ticked, and item (2) of the SPEC-149 leftovers split out to its own line).
 
 ### Items carried from STAGE-054 (full text, unchanged)
