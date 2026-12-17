@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-060
-  status: active
+  status: on_hold
   priority: medium
   target_complete: null
 

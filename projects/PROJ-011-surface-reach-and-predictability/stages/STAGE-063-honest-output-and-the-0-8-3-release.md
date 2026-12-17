@@ -5,7 +5,7 @@
 
 stage:
   id: STAGE-063                     # stable, zero-padded within the project
-  status: on_hold                    # proposed | active | shipped | cancelled | on_hold
+  status: active                     # proposed | active | shipped | cancelled | on_hold
   priority: high                    # critical | high | medium | low
   target_complete: null             # optional: YYYY-MM-DD
 
@@ -41,6 +41,21 @@ value_contribution:
 PROJ-011's last stage. It closes the user-facing output that is wrong or misleading, then cuts
 0.8.3. Seven backlog items moved here from STAGE-054 on 2026-11-05 (the maintainer approved the
 triage); they group into three specs plus the release.
+
+> **Active again since 2026-12-16 (maintainer).** The release is now **0.9.0** (`-rc.1` first), not
+> 0.8.3: Unreleased carries library-breaking changes and the `edit` op-order change, which
+> RELEASING.md puts in a minor bump. The file name keeps "0-8-3" so existing links still work.
+>
+> Until 0.9.0 ships, only the release line runs. Its five blockers and their acceptance criteria
+> are in `docs/reviews/2026-12-13-revised-plan.md` §2:
+> 1. CI-gated tags
+> 2. packaged-artifact smoke tests
+> 3. SVG cache identity and `OUTPUT_EPOCH`
+> 4. version and migration notes
+> 5. every channel checked
+>
+> Every other open item below stays unscheduled unless that plan names it. The release entry's
+> prompt becomes `RELEASE-0.9.0.md`.
 
 ## Why Now
 

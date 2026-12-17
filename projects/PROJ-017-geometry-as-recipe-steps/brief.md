@@ -4,7 +4,7 @@
 
 project:
   id: PROJ-017
-  status: active
+  status: on_hold
   priority: high
   target_ship: null
 
@@ -119,6 +119,26 @@ alongside build/cache as the work velocity actually compresses.
   and recipes.
 - **The working-type performance fix.** PROJ-015 owns it. This project depends on it (see
   Dependencies) and does not duplicate it.
+
+> **On hold since 2026-12-16 (maintainer).** Paused at a clean point so the release line
+> (PROJ-011 STAGE-063, now 0.9.0) can ship the unreleased data-integrity fixes first. See
+> `docs/reviews/2026-12-13-revised-plan.md`.
+>
+> **State when paused:**
+> - No open PR, and no branch with unmerged work.
+> - STAGE-058 shipped. STAGE-060 has one entry left, the test-bed round: SPEC-170's frame prompt
+>   is on `main` and has not been run. Run it fresh when the stage resumes, because the ddphotos
+>   pages may have moved.
+> - STAGE-059 (straighten) has four unwritten entries.
+>
+> **Releasing first changes nothing here.** 0.9.0 refuses a `rotate` angle that is not a multiple
+> of 90 and refuses a `mode` key (both exit 1 at load), so straighten only adds behaviour.
+>
+> **Before resuming,** rule on whether STAGE-060's page-state work stays here or moves to the
+> ddphotos repository.
+>
+> **To resume:** set this brief and STAGE-060 (or STAGE-059) to `active`, and set PROJ-011 to
+> `on_hold` or `shipped`. `just status` shows only the highest-numbered active project.
 
 ## Stage Plan
 
