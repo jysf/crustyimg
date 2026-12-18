@@ -44,13 +44,21 @@ To rewrite the goldens when an output is meant to change:
 The bless refuses to run when `CI` is set, and when the build lacks the default codec set (it
 needs to run the bundled `optimize` choice). Without `CRUSTYIMG_BLESS` it writes nothing.
 
+A bless changes the corpus, and the build cache's key records which corpus it was made against.
+After it, run `cargo test --test recipe_corpus_output` again: `golden_corpus_matches_the_recorded_epoch`
+fails and names the new `OUTPUT_EPOCH` and the digest to record. Set both in `src/build/cache.rs`
+and the test goes green. Pasting a target's file from a CI dump block ends at the same message.
+
 ## Rules
 
 - **A changed line in an existing `.output` file is a regression until proven otherwise.** A PR
   that changes one needs its acceptance criteria to name the recipe and say why its output
   changes. Review with
   `git diff --name-only origin/main -- 'tests/fixtures/recipe_corpus/*.output'`.
-- A new `.output` file, or new lines for a new recipe, is not a re-bless.
+- A changed existing golden raises `OUTPUT_EPOCH` and re-records the digest in the same PR. CI
+  fails it otherwise (`scripts/check-output-epoch.sh`).
+- A new `.output` file, or new lines for a new recipe, is not a re-bless: it needs the new
+  digest only.
 - The counts in `recipe_corpus_output.rs` are literals, not derived from the recipe list, so
   a recipe dropped from the list fails the test.
 

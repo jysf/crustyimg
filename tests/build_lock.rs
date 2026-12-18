@@ -499,12 +499,17 @@ fn check_names_a_tool_change_before_the_drift_lines() {
         "lockfile has no output_epoch: {text}"
     );
 
-    // 2. A lockfile an older binary wrote (no `output_epoch`): every key moved.
+    // 2. A lockfile an older binary wrote: no `output_epoch`, and the keys that
+    //    binary computed (its keys cannot equal this binary's, which is the point).
     let older: String = text
         .lines()
         .filter(|l| !l.starts_with("output_epoch"))
-        .map(|l| format!("{l}\n"))
+        .map(|l| match l.strip_prefix("key = \"") {
+            Some(rest) => format!("key = \"{}\"\n", "0".repeat(rest.len() - 1)),
+            None => format!("{l}\n"),
+        })
         .collect();
+    assert_ne!(older, text);
     for flag in ["--check", "--frozen"] {
         std::fs::write(lock_path(root), &older).unwrap();
         let stderr = build_expect(root, &[flag], 7);

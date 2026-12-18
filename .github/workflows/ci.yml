@@ -206,6 +206,41 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          # One parent is enough for the pull request's merge commit; the step
+          # below fetches a push's previous commit itself.
+          fetch-depth: 2
+
+      # A changed recipe golden means output bytes moved, so OUTPUT_EPOCH must go
+      # up in the same change. A test that reads one tree cannot see a golden and
+      # the recorded digest edited together; the base can. It reads only committed
+      # files, so one leg is enough, and it runs on every push and pull request.
+      - name: Output epoch moves with the goldens
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ]; then
+            if ! git rev-parse -q --verify HEAD^2 >/dev/null; then
+              echo "::error::expected the pull request's merge commit at HEAD"
+              exit 1
+            fi
+            base=$(git rev-parse HEAD^1)
+          else
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+              echo "no previous commit for this push ('$BEFORE'): skipping the output-epoch check"
+              exit 0
+            fi
+            if ! git fetch -q --no-tags --depth=1 origin "$BEFORE"; then
+              echo "previous commit $BEFORE cannot be fetched (force-push?): skipping the output-epoch check"
+              exit 0
+            fi
+            base=$BEFORE
+          fi
+          scripts/check-output-epoch.sh "$base"
 
       - name: Install stable toolchain (clippy + rustfmt)
         uses: dtolnay/rust-toolchain@stable

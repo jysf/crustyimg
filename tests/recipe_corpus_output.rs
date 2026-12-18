@@ -1184,6 +1184,12 @@ fn bless_all() {
         ));
         std::fs::write(path, render_file(stem, &rows, &optimize)).expect("write golden");
     }
+    eprintln!(
+        "golden corpus digest is now {}; record it in OUTPUT_EPOCH_GOLDEN_DIGEST and raise \
+         OUTPUT_EPOCH to {}",
+        corpus_digest(&corpus_files()),
+        crustyimg::build::cache::OUTPUT_EPOCH + 1
+    );
 }
 
 // ─── The corpus digest the build cache's output epoch is recorded against ───
