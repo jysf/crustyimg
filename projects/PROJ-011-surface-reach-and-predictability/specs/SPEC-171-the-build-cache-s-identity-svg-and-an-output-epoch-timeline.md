@@ -11,7 +11,10 @@ Cycle prompts live in `prompts/SPEC-171-<cycle>.md`.
   (cold exit 6, warm exit 0; a `main` build hits 0.8.2's entry). The scratch patch drives D1 to 6/6, the
   completeness test red on `fake-codec` and on a dropped `svg`, the tie red on a golden change, and the
   digest-only edit red only in a CI base diff. Four maintainer questions; macOS-only.
-- [ ] **design** — `prompts/SPEC-171-design.md` (written 2026-12-17; carries the maintainer's four rulings, all as the frame recommended)
-- [ ] **build**
+- [x] **design** — `prompts/SPEC-171-design.md` (2026-12-17, Opus 5.5; the prompt is on PR #288). 12 ACs and
+  12 failing tests, size S. The D1 tests seed this build's key with `svg` added or removed (the lean leg also lacks `avif`), so FT-7
+  (lean, advisory) and FT-8 (required legs) are red on the dropped-`svg` copy and green on the prototype, both driven. The CI step
+  is on the required ubuntu `check` leg, with eight script rows driven. The `--check` note line is driven against a 0.8.2 lockfile. macOS-only.
+- [ ] **build** — `prompts/SPEC-171-build.md` (the orchestrator writes it)
 - [ ] **verify**
 - [ ] **ship**
