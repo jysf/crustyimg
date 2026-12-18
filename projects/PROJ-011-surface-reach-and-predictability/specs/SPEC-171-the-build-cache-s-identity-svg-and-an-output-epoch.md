@@ -7,7 +7,7 @@
 task:
   id: SPEC-171
   type: bug                        # epic | story | task | bug | chore
-  cycle: design  # frame | design | build | verify | ship
+  cycle: build  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: S                    # S | M | L  (L means split it)
@@ -24,7 +24,7 @@ agents:
   created_at: 2026-12-17
 
 references:
-  decisions: [DEC-058, DEC-059, DEC-081, DEC-054]
+  decisions: [DEC-058, DEC-059, DEC-081, DEC-054, DEC-015, DEC-101]
   constraints: []
   related_specs: [SPEC-158, SPEC-123, SPEC-141]
 
@@ -484,6 +484,15 @@ Out: see "Out of scope" below.
 
 ### Open maintainer questions
 
+All four answered by the maintainer on **2026-12-17**, each as the frame recommended:
+
+1. **Answered 2026-12-17:** the tie is met by the pair. (A) The recorded digest goes into the key (tag 9). (B) A CI step in a required check fails when a golden changed against the base but `OUTPUT_EPOCH` did not.
+2. **Answered 2026-12-17:** in scope, XS. `--check` prints one line naming a tool change (`crustyimg_version`, `features`, `output_epoch`) before the per-output drift lines, and the exit code stays 7. `--frozen` is covered if it reaches the same path (it does: a clap alias).
+3. **Answered 2026-12-17:** no extra byte guards in B3. Lossy-byte goldens and a `Cargo.lock` crate list stay in the unscheduled STAGE-063 item. The AGENTS.md review duty is the guard for 0.9.0.
+4. **Answered 2026-12-17:** no `CACHE_SCHEMA_VERSION` bump. Amend DEC-058: the schema is for the cache's own logic and entry frame, a key-composition change that already moves every key needs no bump, and schema 2 stays reserved for E11.
+
+The questions as the frame asked them:
+
 1. **The tie as worded cannot be met by a one-tree test.** "Change a golden, update only the
    digest" passes any test that reads only the current tree (driven: NC4 green).
    **Recommend:** both of these, and accept the bar as met by the pair:
@@ -514,67 +523,694 @@ Out: see "Out of scope" below.
 - Not filed, for B4: the migration note content above. B4's row already lists "a one-time cache
   invalidation".
 
-## Inputs
+## Design
 
-- **Files to read:** `path/to/file.ext` — why
-- **External APIs:** <name, docs link, auth>
-- **Related code paths:** `src/some/module/`
+Designed 2026-12-17 on `89a7a951` (`main`). Everything driven here ran on macOS 26 / aarch64. Linux
+and Windows are argued, never run; each such claim says so.
 
-## Outputs
+The prototype that the driven rows below come from was a scratch copy of `main` (`git archive`)
+with the frame's patch plus the design calls here. It lives only in the design session's
+scratchpad. Nothing from it is committed.
 
-- **Files created:** `path/to/new.ext` — purpose
-- **Files modified:** `path/to/existing.ext` — what changes
-- **New exports:** <names and signatures>
-- **Database changes:** <migrations>
+### Call 1: the D1 tests seed "this build plus or minus `svg`", never "the default build"
+
+The frame's plan was to seed the lean leg's cache at the key a **default** build computes. That
+test cannot fail on `main`. The lean leg is `--no-default-features`, so `avif` is off there as
+well as `svg`. On `main` the lean signature is `""` and the default one is `"avif"`, so the
+seeded key misses even though `svg` is unkeyed, and the test passes for the wrong reason.
+
+The condition D1 is about is two binaries that differ **only** in `svg`. So each test computes
+the key of this build's own keyed features with `svg` added or removed:
+
+- `cache::KEYED_FEATURES` is public: `(name, compiled_in)` rows.
+- `cache::signature_of(names)` is public. It keeps only the names that are in `KEYED_FEATURES`,
+  then sorts, dedups and comma-joins them. `feature_signature()` is
+  `signature_of(the rows with compiled_in = true)`. So the signature format has one
+  implementation, shared by the binary and the tests.
+- The test's key is `compute_key(crustyimg::version(), &signature_of(enabled ± "svg"),
+  &recipe_hash(&recipe), None, "svg", &hash_bytes(svg_bytes))`. That is the binary's own key when
+  the manifest's `name` leaves the format to the source. With the default `{stem}.{ext}` and no
+  `format` in the recipe, the plan is `Preserve`, so `target_recipe_hash` equals `recipe_hash`.
+  `target_recipe_hash_matches_recipe_hash_for_watermarkfree_recipe` already pins that.
+- No digest is hard-coded, so nothing rots. A version bump, an epoch bump or a new keyed
+  feature changes both sides together.
+
+**The reality anchor.** The required-leg test first runs a real build and asserts the derived
+own key appears verbatim in the written lockfile. That proves the derivation equals what the
+binary computes, so the seeded "minus `svg`" key is the real twin's key. It is not just a value
+the test made up.
+
+**Where they run.** The required checks are only the three `build / test / clippy / fmt (<os>)`
+legs, all with default features (checked: `gh api …/branches/main/protection/required_status_checks`).
+- FT-7 is D1 as reported: a no-`svg` build must not reuse an `svg` build's entry. It is
+  `#[cfg(not(feature = "svg"))]`, so it runs only in the `lean` job. **That job is advisory, not
+  required.**
+- FT-8 is the closest required guard. It is `#[cfg(feature = "svg")]` and runs on all three
+  required legs. An `svg` build seeds the key of its no-`svg` twin with a 3×5 marker PNG, runs,
+  and asserts a miss and a real raster. It is the mirror of D1, and it fails on exactly the same
+  defect: the two keys are equal.
+
+Driven on the prototype. RED is the copy with the `("svg", …)` row removed from
+`KEYED_FEATURES`, which is `main`'s keying of `svg` exactly:
+
+```
+patched, --no-default-features:  a_build_without_svg_does_not_reuse_an_svg_builds_entry ... ok
+patched, default:                an_svg_build_does_not_reuse_a_no_svg_builds_entry ... ok
+svg row dropped, --no-default-features:
+  a_build_without_svg_does_not_reuse_an_svg_builds_entry ... FAILED
+  assertion `left == right` failed: a no-svg build must fail on an SVG whatever the cache holds:
+  built 1 target, 1 output (1 cached, 0 rebuilt)
+svg row dropped, default:
+  an_svg_build_does_not_reuse_a_no_svg_builds_entry ... FAILED
+  a no-svg build's entry was reused:
+  built 1 target, 1 output (1 cached, 0 rebuilt)
+```
+
+On `main` itself both tests fail to compile (`KEYED_FEATURES` and `signature_of` do not exist).
+That is a wrong-reason red. The behavioural red is the dropped-row copy above.
+
+A cold no-`svg` build of one SVG prints `built 1 target, 0 outputs (0 cached, 0 rebuilt), 1 failed`
+and exits 6 (driven). The frame's "1 output … 1 failed" came from a two-source manifest.
+
+**The fixture is written by the test.** Both committed SVG fixtures contain `<text>`, and text
+depends on fonts, which differ by OS (`svg_font_family`'s CI step installs one on Linux). The
+D1 tests write a text-free SVG instead:
+`<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="#3a7"/></svg>`.
+The prototype used `rect_text_40x30.svg`. The inline SVG was not driven.
+
+### Call 2: the digest, its normalization, and the bless path
+
+**`corpus_digest(files: &[(String, String)]) -> String`** is a function in
+`tests/recipe_corpus_output.rs`. Its input is `(file name, file text)` pairs, so the
+normalization can be tested without touching the disk:
+
+1. Sort the pairs by file name, compared as bytes.
+2. Normalize each text: split it with `str::lines()`, which strips one `\n` or `\r\n` per line;
+   drop every line that starts with `#`; then join each remaining line with a trailing `\n`.
+3. SHA-256 over, for each file in order: `u64 LE len(name) ‖ name ‖ u64 LE len(body) ‖ body`.
+   Lowercase hex.
+
+`corpus_files()` reads every `*.output` directly in `tests/fixtures/recipe_corpus/` with
+`read_dir`. That list is derived, never literal, so a new target's file is in the digest
+automatically.
+
+- **Windows.** No `.gitattributes` exists, and `windows-latest` checks out with
+  `core.autocrlf=true`, so the goldens arrive with CRLF there. Step 2 makes CRLF and LF digest
+  the same. FT-6 proves it on any OS by digesting the same files with every `\n` turned into
+  `\r\n`. Not run on Windows.
+- **Comment lines** are dropped because the bless header names the bless command. Rewording it
+  must not move every cache key.
+- **Driven** (macOS, a Python model of the three steps): 66 files, digest
+  `9f39151a002a99f8ae27b608579ec5000e401915a8147c59219a89dd0cc11ec8`. The CRLF-converted copy
+  gives the same value. This equals the frame's recorded digest, so the frame used this layout.
+  Build records whatever the Rust test computes. If that differs from this value, build reports
+  why.
+
+**The bless path.** The tie test's failure message is the path. Libtest prints a failing test's
+output and hides a passing one's (HANDOFF trap 11), so a message printed by the `--ignored bless`
+run would be invisible without `--nocapture`. The flow:
+
+1. Run `CRUSTYIMG_BLESS=1 cargo test --test recipe_corpus_output -- --ignored bless` (unchanged).
+   It writes this target's goldens. After writing, it also prints
+   `golden corpus digest is now <hex>; record it in OUTPUT_EPOCH_GOLDEN_DIGEST and raise OUTPUT_EPOCH to <N+1>`.
+   That line is a convenience only, and is visible with `--nocapture`.
+2. Run `cargo test --test recipe_corpus_output`. FT-5 fails with
+   `the golden corpus changed under OUTPUT_EPOCH <N>: raise OUTPUT_EPOCH to <N+1> and set OUTPUT_EPOCH_GOLDEN_DIGEST to "<hex>" in src/build/cache.rs`.
+   The same failure appears after pasting another target's file from a CI dump block, so every way
+   a golden changes ends at the same message.
+3. Edit both constants, and the test goes green.
+
+Adding a recipe adds `.output` files, so the digest moves. FT-5 then asks for the new digest, and
+the message asks for an epoch raise too. The CI step does **not** require that raise for an added
+file (Call 3), so raising it is the author's choice. An unraised epoch is safe: tag 9 still moves
+every key.
+
+**Build drives the next user's path** (HANDOFF trap 14): change one `sha256=` in one golden by hand,
+run step 2, paste the message into Build Completion, apply it, and record the green run.
+
+### Call 3: the CI step
+
+- **Job and leg.** The step goes in the `check` job of `.github/workflows/ci.yml`, named
+  `Output epoch moves with the goldens`, with `if: matrix.os == 'ubuntu-latest'`. That leg is
+  `build / test / clippy / fmt (ubuntu-latest)`, which is a **required** check. The step reads
+  only committed files, so one leg is enough. It is not gated on `needs.changes.outputs.code`
+  and runs on every push and PR, because it costs one `git diff`.
+- **Checkout depth.** The `check` job's `Checkout` step gains `with: fetch-depth: 2`, on all three
+  legs. That fetches one more commit and leaves `Swatinem/rust-cache` unaffected.
+- **The base:**
+  - On `pull_request`, `actions/checkout` checks out the merge commit, whose first parent is the
+    base branch's tip. The base is `HEAD^1`. The step first requires `HEAD^2` to exist, so a
+    non-merge checkout errors instead of diffing the wrong pair. Using `HEAD^1` rather than
+    `github.event.pull_request.base.sha` matters: the event's base SHA can be older than the tip
+    the merge was made on. Then a `main` commit that raised the epoch would show in the diff and
+    hide a PR that changed a golden without raising it.
+  - On a `push` to `main`, **compare against `github.event.before`**. The step fetches it with
+    `git fetch --no-tags --depth=1 origin "$BEFORE"`. Why compare rather than skip: design and
+    ship bookkeeping push straight to `main` with no PR (AGENTS §13), so a push is the only place
+    such a change is seen. It **skips, printing the reason**, only when `before` is empty, is all
+    zeros (a branch creation), or can't be fetched (a force-push removed it). A red result on a
+    push is after the fact, but it marks `main` red where everyone sees it.
+- **Step-level env:** `EVENT: ${{ github.event_name }}` and `BEFORE: ${{ github.event.before }}`.
+  Every command in the step reads them, and neither changes any command's behaviour (trap 16).
+- **The script**, `scripts/check-output-epoch.sh <base>`, is POSIX `sh`. It is driven below, and
+  build commits it as prototyped:
+  - Changed goldens are `git diff --name-only --diff-filter=a <base> HEAD -- 'tests/fixtures/recipe_corpus/*.output'`,
+    which is every change except an added file. An added golden is a new recipe and moves no
+    existing output (the corpus README already says a new file "is not a re-bless"). A
+    modification, deletion or rename does need the raise.
+  - The output is assigned first and then checked (trap 15), so a failed diff errors and never
+    reads as "nothing changed".
+  - The epoch at each revision is read with
+    `git show <rev>:src/build/cache.rs | sed -n 's/^pub const OUTPUT_EPOCH: u32 = \([0-9][0-9]*\);$/\1/p'`.
+    HEAD's value must be all digits, or the step errors. A missing base value reads as 0, since
+    the base predates the epoch. The step passes only if HEAD's epoch is **greater than** the
+    base's, so lowering the epoch fails too.
+  - It does not read the digest. A golden change that re-records only the digest (NC4) is exactly
+    the case this step exists for.
+
+Script rows, driven in a scratch git repo (macOS `/bin/sh`):
+
+```
+R1 nothing changed                 → "no existing recipe golden changed since <base>", exit 0
+R2 golden changed, no raise        → "error: recipe goldens changed but OUTPUT_EPOCH stayed at 1 (base 1); bump it in src/build/cache.rs", exit 1
+R3 golden + raise 1→2              → "OUTPUT_EPOCH 1 -> 2: ok", exit 0
+R4 golden + epoch lowered 1→0      → "… stayed at 0 (base 1) …", exit 1
+R5 new golden file only            → "no existing recipe golden changed", exit 0
+R6 golden + `= 1 + 1;` (unparsable) → "error: cannot read OUTPUT_EPOCH from src/build/cache.rs at HEAD (got '')", exit 1
+R7 base not a revision             → "fatal: bad revision 'deadbeef'" + "error: could not diff against deadbeef", exit 1
+R8 golden deleted, no raise        → "… stayed at 1 (base 1) …", exit 1
+```
+
+Linux `dash` was not run. Build runs R1–R8 with `dash` if it has one, or verify runs them on the CI
+log's runner.
+
+The workflow step (build writes it as given):
+
+```yaml
+      - name: Output epoch moves with the goldens
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ]; then
+            if ! git rev-parse -q --verify HEAD^2 >/dev/null; then
+              echo "::error::expected the pull request's merge commit at HEAD"
+              exit 1
+            fi
+            base=$(git rev-parse HEAD^1)
+          else
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+              echo "no previous commit for this push ('$BEFORE'): skipping the output-epoch check"
+              exit 0
+            fi
+            if ! git fetch -q --no-tags --depth=1 origin "$BEFORE"; then
+              echo "previous commit $BEFORE cannot be fetched (force-push?): skipping the output-epoch check"
+              exit 0
+            fi
+            base=$BEFORE
+          fi
+          scripts/check-output-epoch.sh "$base"
+```
+
+### Call 4: the `--check` line
+
+`lock::tool_change(committed: &LockEnv, current: &LockEnv) -> Option<String>` names the fields
+among `crustyimg_version`, `features` and `output_epoch` that differ, in that order. It returns
+`None` when none do. A `target` difference is not a tool change: the cross-env rule already
+handles it. `run_build` prints the line just after `lock::diff` and before the per-output lines.
+`--frozen` and `--locked` are clap `visible_alias`es of `--check` (`src/cli/mod.rs:125-131`), so
+they reach the same code. The exit code is unchanged: drift still returns `CheckFailed` (7). An
+empty `features` prints as `none`, so a lean build's `""` reads as a word.
+
+Driven: a lockfile written by Homebrew 0.8.2, checked by the prototype's default build. The
+version is the same on both sides (`main` still says 0.8.2), so it is not listed:
+
+```
+$ crustyimg build --check            # prototype, against the 0.8.2-written lockfile
+target #0: 1 input × r.toml → dist
+built 1 target, 1 output (0 cached, 1 rebuilt)
+note: the lockfile was written by a different crustyimg build (features avif → avif,svg, output epoch 0 → 1), so every output's key changed. If nothing else changed, run `crustyimg build` once and commit crustyimg.build.lock to refresh it.
+drift: "dist/grayscale_photo_leica.png": inputs changed (key 3bb22c26aca1 → 9b0a36ff4972)
+error: check not satisfied
+  exit 7
+$ crustyimg build --frozen           → the same note line, exit 7
+$ (only [env] target edited to x86_64-linux) crustyimg build --check
+built 1 target, 1 output (1 cached, 0 rebuilt)
+lockfile crustyimg.build.lock is up to date
+  exit 0                              # no note line
+```
+
+"If nothing else changed" is deliberate. A tool change moves every key, so it hides any real input
+change behind it, and the line must not tell anyone to accept the drift blindly.
+
+### Call 5: compatibility, both directions
+
+- **New binary, old lockfile.** `LockEnv::output_epoch` is `#[serde(default)]`, so a lockfile with
+  no `output_epoch` parses as epoch 0 and then drifts on every key (exit 7, with the note line).
+  Driven above. FT-9 (parse) and FT-12 (drift and the line) guard it.
+- **Old binary, new lockfile.** 0.8.2 refuses it:
+  `unknown field \`output_epoch\`, expected one of \`crustyimg_version\`, \`target\`, \`features\``,
+  exit 2 (driven with Homebrew 0.8.2's `build --check`). **No test in this repo can guard this**,
+  because it is the behaviour of a binary already shipped. A fixture of the error text would be a
+  description, not a guard (AGENTS §15, "a test that asserts a property of the defect"). So it is
+  not an AC. It is recorded as a doc fact (Implementation Context, the docs list), and verify
+  re-drives it with Homebrew 0.8.2 (macOS).
+- **The guard that is in this repo:** FT-10 pins `deny_unknown_fields` on `LockEnv`. An unknown
+  `[env]` field is still a parse error (exit 2). It is green on `main`, because it pins behaviour
+  this spec keeps. It is listed because the next `[env]` field will rely on it.
+
+### Call 6: `CACHE_SCHEMA_VERSION` stays 1; the epoch and digest are parameters of the inner function
+
+`compute_key_with_schema` gains two parameters, `epoch: u32` and `golden_digest: &str`.
+`compute_key` passes `OUTPUT_EPOCH` and `OUTPUT_EPOCH_GOLDEN_DIGEST`, so its signature and every
+caller stay as they are, and `cache_key_for` is untouched. With the parameters, FT-3 can show that
+each constant is load-bearing, the same way the existing schema row does (`at_schema`). Tags 8 and
+9 are absorbed after tag 7.
 
 ## Acceptance Criteria
 
-Testable outcomes. Cover happy path, error cases, edge cases.
+Each AC names its surface. "Lean" means `--no-default-features`.
 
-- [ ] Criterion 1 (testable)
-- [ ] Criterion 2 (testable)
+- [ ] **AC-1 (`build`, lean leg).** A no-`svg` build fails on an SVG source even when the cache
+      holds an `svg` build's entry for it. It exits 6 and reports
+      `0 outputs (0 cached, 0 rebuilt), 1 failed`. → FT-7
+- [ ] **AC-2 (`build`, required legs).** An `svg` build does not reuse its no-`svg` twin's entry.
+      It reports `(0 cached, 1 rebuilt)` and writes the real raster, not the seeded marker. The
+      key the test derives equals the key the real build writes to the lockfile. → FT-8
+- [ ] **AC-3 (test suite).** Every `Cargo.toml` `[features]` key except `default` is in exactly
+      one of `KEYED_FEATURES` or `BYTE_NEUTRAL_FEATURES`. Every name in either list is a real
+      Cargo feature. `svg` is keyed. → FT-1, FT-2
+- [ ] **AC-4 (test suite).** `signature_of` keeps only keyed names, sorted, deduped and
+      comma-joined, and `feature_signature()` is `signature_of` over this build's compiled-in
+      rows. → FT-4, FT-2
+- [ ] **AC-5 (test suite).** The cache key changes when `OUTPUT_EPOCH` changes, and when
+      `OUTPUT_EPOCH_GOLDEN_DIGEST` changes, and `compute_key` folds in both constants. → FT-3
+      (three rows)
+- [ ] **AC-6 (test suite).** The committed golden corpus's digest equals
+      `OUTPUT_EPOCH_GOLDEN_DIGEST`. On a mismatch the failure names the epoch to raise to and the
+      new digest. → FT-5
+- [ ] **AC-7 (test suite).** The digest ignores line endings and comment lines. It changes when a
+      body line, a file name or the set of files changes, and the order the files are listed in
+      does not matter. → FT-6
+- [ ] **AC-8 (CI).** On the required `build / test / clippy / fmt (ubuntu-latest)` leg, a change
+      to an existing `tests/fixtures/recipe_corpus/*.output` (modified, deleted or renamed)
+      without a raise of `OUTPUT_EPOCH` fails the check. An added golden, or a raise, passes. A
+      push to `main` compares against `github.event.before`, and skips with a printed reason only
+      when there is no previous commit to compare. → the script rows R1–R8 and one scratch PR
+      (Failing Tests, "CI")
+- [ ] **AC-9 (`build`).** The lockfile's `[env]` records `output_epoch = 1`. A lockfile without
+      it parses as epoch 0. → FT-9, FT-12
+- [ ] **AC-10 (`build --check`, `build --frozen`).** When the committed `[env]` differs from the
+      current one in `crustyimg_version`, `features` or `output_epoch`, one `note:` line names
+      each changed field and the refresh command. It prints before the first per-output line,
+      and the exit code stays 7. A `target`-only difference prints no such line. → FT-11 (each
+      field alone, all three, `target` only, identical), FT-12 (placement, exit code, `--frozen`,
+      `target` only)
+- [ ] **AC-11 (`build --check`).** An unknown `[env]` field is still refused (exit 2). This pins
+      behaviour `main` already has. → FT-10
+- [ ] **AC-12 (docs).** Every place listed under "Docs and records this build edits" states the
+      key as nine fields and `[env]` as four. No `""`-for-default-build comment remains.
+      `grep -rnE '""`? for (a|the) default build|^//! features = ""' src/build` prints nothing (today it hits `feature_signature`, `LockEnv::features` and the `lock.rs` header). (The
+      `lock.rs` test fixtures keep `features = ""` as a lean build's value.) → verify reads the
+      diff against the list
 
 ## Failing Tests
 
-Written during **design**, BEFORE build. The implementer's job in
-**build** is to make these pass.
+Build writes these first (AGENTS §12: design specifies them, build commits them). "RED on
+`main`" says why each fails today. A test that only fails to compile on `main` also names its
+behavioural red, the negative control that flips it.
 
-- **`path/to/test.file`**
-  - `"test description 1"` — asserts: ...
+**`src/build/cache.rs` (unit, `mod tests`)**
+
+- **FT-1 `every_cargo_feature_is_keyed_or_byte_neutral`.** Parses
+  `include_str!("../../Cargo.toml")` with `toml`, then takes `[features]` keys minus `default`.
+  It fails listing the names that are in neither list, the names in both, and any listed name
+  that is not a feature. RED on `main`: it does not compile (no tables). Behavioural red: drop
+  `svg` from `KEYED_FEATURES` gives `["svg"]`, and add `fake-codec = []` gives `["fake-codec"]`
+  (both driven by the frame).
+- **FT-2 `feature_signature_is_sorted_and_reflects_this_build`** (the existing test, extended).
+  Adds `assert_eq!(sig.split(',').any(|f| f == "svg"), cfg!(feature = "svg"))`, and asserts
+  `sig == signature_of(KEYED_FEATURES.iter().filter(|r| r.1).map(|r| r.0))`. RED on `main` in a
+  default build: the signature is `"avif"`, which has no `svg` (the frame drove `left: false,
+  right: true`).
+- **FT-3 `key_changes_with_each_output_affecting_input`** (existing, extended with the
+  `at_schema`-style closure over the two new parameters). Three new rows:
+  - `epoch + 1` gives a different key;
+  - a different digest string gives a different key;
+  - `compute_key(..) == compute_key_with_schema(CACHE_SCHEMA_VERSION, OUTPUT_EPOCH, OUTPUT_EPOCH_GOLDEN_DIGEST, ..)`.
+
+  RED on `main`: it does not compile. Behavioural red: remove the tag 8 absorb (the epoch row goes
+  red), or the tag 9 absorb (the digest row goes red).
+- **FT-4 `signature_of_keeps_only_keyed_names_sorted_and_deduped`.** Literal rows:
+  - `["webp-lossy", "avif"]` gives `"avif,webp-lossy"`, an order the mutant "no sort" would keep;
+  - `["svg", "svg"]` gives `"svg"`;
+  - `["display", "watch", "nonsense"]` gives `""`;
+  - `[]` gives `""`;
+  - `["heic", "svg", "avif"]` gives `"avif,heic,svg"`.
+
+  These literals are what catch a mutant in `signature_of`. FT-7 and FT-8 call the same function
+  on both sides, so they cannot (HANDOFF trap 19). RED on `main`: it does not compile.
+
+**`tests/recipe_corpus_output.rs`**
+
+- **FT-5 `golden_corpus_matches_the_recorded_epoch`.**
+  `corpus_digest(&corpus_files()) == crustyimg::build::cache::OUTPUT_EPOCH_GOLDEN_DIGEST`. It also
+  asserts `corpus_files().len() == 66`, a literal per the corpus README's rule, so a `read_dir`
+  that finds nothing cannot pass. On a mismatch it fails with the message in Call 2. RED on
+  `main`: it does not compile. Behavioural red: NC3 (frame-driven, with the message quoted in
+  `## Frame`).
+- **FT-6 `corpus_digest_ignores_line_endings_and_comments`.** On two small in-memory files:
+  - the same files with `\n` turned into `\r\n` give an equal digest;
+  - a changed `#` line gives an equal digest;
+  - one changed body character gives a different digest;
+  - a renamed file gives a different digest;
+  - a third file added gives a different digest;
+  - the input order reversed gives an equal digest.
+
+  RED on `main`: it does not compile. Behavioural red: replace `lines()` with `split('\n')` (the
+  CRLF row goes red), or drop the `#` filter (the comment row goes red).
+
+**`tests/build_cache.rs`**
+
+- **FT-7 `a_build_without_svg_does_not_reuse_an_svg_builds_entry`** (`#[cfg(not(feature = "svg"))]`;
+  runs in the lean job only). The project is the inline SVG from Call 1, saved as `src/a.svg`,
+  with `RESIZE_16` and the manifest's default name. The test stores a marker PNG at the key from
+  `signature_of(enabled + "svg")` through `Cache::open(..).store(..)`, runs `build`, and asserts
+  exit 6 and `0 outputs (0 cached, 0 rebuilt), 1 failed`. RED on `main`: it does not compile.
+  Behavioural red, driven: with the svg row dropped, it gets exit 0 and
+  `1 output (1 cached, 0 rebuilt)`.
+- **FT-8 `an_svg_build_does_not_reuse_a_no_svg_builds_entry`** (`#[cfg(feature = "svg")]`; the
+  three required legs). Same project. First it builds and asserts
+  `key = "<signature_of(enabled) key>"` is in the lockfile (the reality anchor). Then it removes
+  `.crustyimg` and `dist`, seeds the marker at `signature_of(enabled − "svg")`'s key, rebuilds,
+  and asserts exit 0, `(0 cached, 1 rebuilt)`, and that the output is not 3×5. RED on `main`: it
+  does not compile. Behavioural red, driven: with the svg row dropped, it reports `a no-svg build's
+  entry was reused … (1 cached, 0 rebuilt)`.
+
+**`src/build/lock.rs` (unit)**
+
+- **FT-9 `lockfile_without_output_epoch_reads_as_epoch_zero`.** `VALID` (no `output_epoch`)
+  parses with `env.output_epoch == 0`. `current_env().output_epoch == OUTPUT_EPOCH`. And
+  `to_toml` of a lock at epoch 1 contains `output_epoch = 1`. RED on `main`: it does not compile.
+  Behavioural red: remove `#[serde(default)]`, and the parse is a `LockError` (the frame drove
+  exit 2 at the binary).
+- **FT-10 `rejects_an_unknown_env_field`.** `[env]` plus `codec = "x"` is a `LockError` that names
+  `codec`. **Green on `main`**: a pin, not a red. Behavioural red: remove `deny_unknown_fields`
+  from `LockEnv`.
+- **FT-11 `tool_change_names_each_changed_field_only`.** Rows:
+  - the version alone (`0.8.2 → 0.9.0`) is named alone;
+  - features alone with `""` on one side prints `none → avif,svg`. The naive rendering would
+    print an empty word; this row tells the two apart (trap 10);
+  - the epoch alone prints `0 → 1`;
+  - all three print in the order version, features, epoch;
+  - `target` alone gives `None`;
+  - identical envs give `None`.
+
+  Every `Some` row contains `run \`crustyimg build\` once and commit crustyimg.build.lock`. RED
+  on `main`: it does not compile. Behavioural red: drop the features clause (the features row goes
+  red).
+
+**`tests/build_lock.rs`**
+
+- **FT-12 `check_names_a_tool_change_before_the_drift_lines`.** A two-PNG project:
+  1. Run `build`, and assert the lockfile text contains `output_epoch = 1`. This shows the next
+     edit applies.
+  2. Remove that line, run `build --check`, and assert:
+     - exit 7;
+     - exactly one line starts with `note: the lockfile was written by a different crustyimg build`,
+       and it contains `output epoch 0 → 1`;
+     - its index is lower than every `drift:` line's;
+     - there are 2 `drift:` lines.
+  3. Repeat step 2 with `--frozen`: the same line, exit 7.
+  4. Rewrite the lockfile with only `target` changed. `build --check` gives exit 0 and no `note:`
+     line.
+
+  RED on `main`, behaviourally: step 1 fails with `lockfile has no output_epoch`. That is the AC-9
+  half, and it fails for its own reason. Behavioural red for the AC-10 half: remove the
+  `eprintln!` in `run_build`, and step 2 goes red on the missing line.
+
+**CI (not a cargo test)**
+
+- **The output-epoch step.** It cannot be red in a unit test. Verify proves it two ways:
+  1. Re-run R1–R8 above against the committed `scripts/check-output-epoch.sh` in a scratch repo,
+     and paste the output.
+  2. Open one scratch PR (draft, closed after) that changes one `sha256=` in one golden **and**
+     updates `OUTPUT_EPOCH_GOLDEN_DIGEST`, without raising the epoch. That is NC4.
+     `build / test / clippy / fmt (ubuntu-latest)` must fail at `Output epoch moves with the
+     goldens` with the R2 message, and FT-5 must be green on it. Quote the job log line.
+
+### Negative controls (one per independent condition)
+
+Each is applied to a scratch copy, never the file under test (trap 14). Each is read off a full
+`cargo test --no-fail-fast` run on the relevant feature set. "Driven" means the design or frame
+session ran it and quoted the result.
+
+- **NC1. Drop `("svg", …)` from `KEYED_FEATURES`.** Red: FT-1, FT-2 (the frame drove both), FT-7
+  (lean) and FT-8 (default), both driven here.
+- **NC2. Add `fake-codec = []` to `[features]`.** Red: FT-1 (frame-driven).
+- **NC3. Change one golden line, and nothing else.** Red: FT-5 (frame-driven); CI R2.
+- **NC4. Change one golden line and `OUTPUT_EPOCH_GOLDEN_DIGEST` only.** FT-5 stays green
+  (frame-driven). Red: the CI step (R2's shape; the scratch PR). The key still moves through FT-3's
+  digest row.
+- **NC5. Remove the tag 8 absorb.** Red: FT-3, the epoch row. Not driven.
+- **NC6. Remove the tag 9 absorb.** Red: FT-3, the digest row. Not driven.
+- **NC7. Remove `#[serde(default)]` on `output_epoch`.** Red: FT-9, and FT-12 (exit 2, not 7). The
+  frame drove the exit 2.
+- **NC8. Remove the `tool_change` print in `run_build`.** Red: FT-12, step 2. FT-11 stays green.
+  Not driven.
+- **NC9. `tool_change` ignores `features`.** Red: FT-11, the features row. Not driven.
+- **NC10. The digest uses `split('\n')` instead of `lines()`.** Red: FT-6, the CRLF row. Not driven.
+- **NC11. The digest keeps `#` lines.** Red: FT-6, the comment row. Not driven.
+- **NC12. Remove `deny_unknown_fields` from `LockEnv`.** Red: FT-10. Not driven.
+- **NC13. `signature_of` skips the sort.** Red: FT-4, the first row. Not driven.
+- **NC14a. The CI script drops `--diff-filter=a`, so an added golden needs a raise.** Red: R5.
+- **NC14b. The CI script compares with `-ge` instead of `-gt`.** Red: R2.
+
+### Coverage map (shapes × reads)
+
+- **`[env]` as read by `from_toml` and `tool_change`:**
+  - the field is absent: FT-9 and FT-12;
+  - it is present and equal: FT-11 (identical envs);
+  - each of the three fields differs alone: FT-11;
+  - all three differ: FT-11;
+  - only `target` differs: FT-11 and FT-12 step 4;
+  - an unknown field: FT-10;
+  - `features = ""`: FT-11.
+- **`[features]` as read by FT-1:**
+  - a feature in neither list (NC1, NC2);
+  - a feature in both lists: an FT-1 row that builds its own table;
+  - a listed name that is not a feature: the same;
+  - `default`: skipped by name;
+  - CRLF in `Cargo.toml`: the `toml` parser accepts it, so it needs no row.
+- **The corpus files as read by `corpus_digest`:**
+  - LF, CRLF, a comment change, a body change, a rename, an added file and the listing order: FT-6;
+  - an empty directory: the `len() == 66` literal in FT-5.
+- **The base as read by the CI step:**
+  - a PR merge commit: R1–R8 and the scratch PR;
+  - a non-merge PR checkout: the step's `HEAD^2` guard errors (read, not driven);
+  - a push with `before` set: R1–R8;
+  - `before` empty, all zeros, or not fetchable: printed skip (read, not driven);
+  - a bad revision: R7.
+- **Fail-closed ACs and the row that drives the closed path:** AC-1 (FT-7, exit 6), AC-8 (R2, R4,
+  R6, R7, R8, and the scratch PR), AC-11 (FT-10).
+- **Must-not rows next to each refusal:** FT-12 step 4 (a `target`-only change prints nothing);
+  R3 and R5 (a raise or an added file passes); FT-8's first build (an `svg` build still builds).
 
 ## Implementation Context
 
-*Read this section (and the files it points to) before starting
-the build cycle. It is the equivalent of a handoff document, folded
-into the spec since there is no separate receiving agent.*
-
 ### Decisions that apply
 
-- `DEC-NNN` — <one-line summary of why this matters here>
-- `DEC-MMM` — <one-line summary>
+- `DEC-058`: the key composition. This spec adds fields 8 and 9 and amends the schema rule (text
+  below).
+- `DEC-059`: the lockfile. `[env]` gains `output_epoch`, and the "a schema bump" note needs a
+  correction (text below).
+- `DEC-081`: `avif` is on by default, which is why the `""` comments are stale.
+- `DEC-015`: exit codes. Drift is 7, a parse error 2, a partial batch 6. None of them changes.
+- `DEC-101` (SPEC-129): `target_recipe_hash` and `absorb`. They are untouched, and Call 1 relies on
+  the `Preserve` equality it pins.
+- `DEC-007`: typed errors. No new error type: `tool_change` returns `Option<String>`.
+
+No new DEC. Both decisions fit as amendments to the records they change.
 
 ### Constraints that apply
 
-These constraints apply to the paths touched by this task (see
-`/guidance/constraints.yaml` for full text):
+- `test-before-implementation`: write FT-1 to FT-12 first, then run them red.
+- `every-public-fn-tested`: `signature_of` (FT-4) and `tool_change` (FT-11). `KEYED_FEATURES`,
+  `BYTE_NEUTRAL_FEATURES`, `OUTPUT_EPOCH` and `OUTPUT_EPOCH_GOLDEN_DIGEST` are pub constants,
+  covered by FT-1 to FT-3 and FT-5.
+- `clippy-fmt-clean`: `cfg!(feature = …)` literals are checked by rustc's `unexpected_cfgs`, which
+  is a warning and so an error under `-D warnings`. Build drives it with a typo'd literal and
+  quotes the error.
+- `no-unwrap-on-recoverable-paths`: `tool_change` and `signature_of` cannot fail. `unwrap` appears
+  only in tests.
 
-- `constraint-id-1` — <one-line summary>
-- `constraint-id-2` — <one-line summary>
+### Files the build touches
+
+- `src/build/cache.rs`:
+  - `feature_signature` (body and doc);
+  - new `KEYED_FEATURES`, `BYTE_NEUTRAL_FEATURES`, `signature_of`, `OUTPUT_EPOCH` and
+    `OUTPUT_EPOCH_GOLDEN_DIGEST`;
+  - `compute_key` (passes the two constants; doc);
+  - `compute_key_with_schema` (two parameters, tags 8 and 9);
+  - the `CACHE_SCHEMA_VERSION` doc;
+  - the module doc's "What is in the key";
+  - tests FT-1 to FT-4.
+- `src/build/lock.rs`:
+  - `LockEnv` (the `output_epoch` field; docs);
+  - `current_env` (sets it);
+  - new `tool_change`;
+  - the doc text of `current_target` and `LockChangeKind::KeyChanged` ("or the output epoch"), and
+    the `diff` doc's "env differences alone" paragraph;
+  - the module header's example `[env]` and the "Pin the robust" paragraph;
+  - the test helper `env()` (`output_epoch: 0`);
+  - tests FT-9 to FT-11.
+
+  `from_toml`, `to_toml` and `diff`'s logic are **not** touched.
+- `src/cli/build.rs`: **`run_build` only**, about three lines after `lock::diff` in the
+  `Some(committed)` arm. Its doc paragraph gains "and the output epoch". `cache_key_for` is **not**
+  touched, and neither is `target_recipe_hash` or anything on SPEC-158's read path.
+- `tests/build_cache.rs`: FT-7 and FT-8, with their helpers, and the header note: the epoch, like
+  the version, is a compiled-in constant proven at the unit level.
+- `tests/build_lock.rs`: FT-12.
+- `tests/recipe_corpus_output.rs`:
+  - `corpus_files` and `corpus_digest`;
+  - FT-5 and FT-6;
+  - `bless_all` prints the digest line after writing;
+  - the module doc's bless sentence.
+- `scripts/check-output-epoch.sh` (new; mode 755).
+- `.github/workflows/ci.yml`: in the `check` job, the `Checkout` step (`fetch-depth: 2`) and the
+  new `Output epoch moves with the goldens` step. Put it right after `Checkout`, so it runs before
+  the toolchain install.
+- `tests/fixtures/recipe_corpus/README.md`: "Running and blessing" gains the step 2–3 flow; "Rules"
+  gains "a changed existing golden raises `OUTPUT_EPOCH` and re-records the digest in the same PR;
+  CI fails it otherwise; a new golden file needs the new digest only".
+- `docs/cli-reference.md`:
+  - lines 473-475: `[env]` names the version, `arch-os`, features **and the output epoch**;
+  - in the `--check` paragraph, one sentence: when the lockfile was written by a different
+    crustyimg version, feature set or output epoch, `--check` says so in one line before the drift
+    lines, and every output drifts; refresh with `crustyimg build` and commit;
+  - one sentence on the old-binary direction: a crustyimg older than this release refuses a
+    lockfile that has `output_epoch` (exit 2), so upgrade a CI's pinned crustyimg together with
+    the lockfile.
+- `AGENTS.md`: the text below.
+- `CHANGELOG.md`: one `Unreleased` entry (below).
+- `RELEASING.md`: one checklist line (below).
+- `decisions/DEC-058-build-cache-hasher-key-and-store.md`: the amendment, plus `affected_scope`
+  gains `src/cli/build.rs`, `tests/recipe_corpus_output.rs` and `scripts/check-output-epoch.sh`.
+- `decisions/DEC-059-build-lockfile-format-and-check-policy.md`: the amendment, plus
+  `affected_scope` gains `src/cli/build.rs`. Both in the block-list form (HANDOFF trap 7).
+
+`docs/specs-index.md` carries no DEC-058 text (checked with `grep -n DEC-058`), so it is unchanged. `Cargo.toml` is not edited; FT-1 only reads it. No wasm module is touched: `src/build` is
+`#[cfg(not(target_arch = "wasm32"))]` (`src/lib.rs:74`), so `just wasm-check` and `wasm-test` are
+not needed. Build still runs `scripts/ci-code-paths.sh --self-test`, because FT-1 adds an
+`include_str!`.
+
+### The text build writes
+
+**DEC-058:** edit in place, and append an amendment.
+- In place:
+  - "exactly seven output-affecting inputs" becomes "exactly nine";
+  - item 1 becomes "`CACHE_SCHEMA_VERSION` — bump it when the cache's own logic or entry frame
+    changes (see the 2026-12 amendment)";
+  - item 3's list becomes "(`avif`, `heic`, `svg`, `webp-lossy`, listed in `KEYED_FEATURES`; the
+    byte-neutral `display` and `watch` are in `BYTE_NEUTRAL_FEATURES`, and a test fails on a feature
+    in neither)";
+  - new item 8: "**Output epoch** (`OUTPUT_EPOCH`): raised by any change that can move output bytes
+    within one crustyimg version. Never reset at a release";
+  - new item 9: "**Recorded golden-corpus digest** (`OUTPUT_EPOCH_GOLDEN_DIGEST`): the digest the
+    epoch was recorded against, so a golden change moves every key even if the epoch raise is
+    skipped";
+  - the Negative bullet "The schema version is the escape hatch" becomes "The output epoch is the
+    escape hatch for bytes; the schema version is the one for the cache's own format".
+- Append:
+
+  > ## Amendment (2026-12, SPEC-171)
+  >
+  > **`svg` and an output epoch join the key, and the schema version's role narrows.**
+  > A no-`svg` build reused an `svg` build's entry for an SVG source, and a `main` build reused a
+  > released binary's entries, because nothing in the key moved within one version. The key now
+  > holds `svg` and two new fields, the output epoch and the recorded golden-corpus digest.
+  >
+  > `CACHE_SCHEMA_VERSION` is bumped when the cache's own logic or entry frame changes. A change
+  > to the key's composition that already moves every key (as fields 8 and 9 do) needs no bump,
+  > because every existing entry is already a miss. Schema 2 stays reserved for per-output
+  > diagnostics in the entry frame (reconciliation E11). Three numbers, three reasons:
+  > `CACHE_SCHEMA_VERSION` for the cache's format, `SUPPORTED_LOCK_VERSION` for the lockfile's
+  > syntax, and `OUTPUT_EPOCH` for the bytes the pixel and codec path produces.
+
+**DEC-059:** edit in place, and append an amendment.
+- In place:
+  - line 44's `{crustyimg_version, target, features}` becomes
+    `{crustyimg_version, target, features, output_epoch}`;
+  - the revisit trigger "(a schema bump)" gains "(see the 2026-12 amendment: an added `[env]`
+    field is not a `version` bump)".
+- Append:
+
+  > ## Amendment (2026-12, SPEC-171)
+  >
+  > **`[env]` gains `output_epoch`, with no lockfile `version` bump.** A lockfile without it
+  > reads as epoch 0 (`#[serde(default)]`), so this binary reads every older lockfile and reports
+  > its drift (exit 7). A crustyimg that predates the field refuses the new lockfile (exit 2,
+  > `unknown field output_epoch`): `deny_unknown_fields` rejects the field before the `version`
+  > gate runs. So `version = 2` would change nothing for old readers, and would give new readers
+  > a v1 branch for nothing. `--check` now names a tool change (version, features, epoch) in one
+  > line before the drift lines. `[env]` is still never drift by itself.
+
+**AGENTS.md:** a new subsection in §15 "During **verify**", right after the "Check:" paragraph.
+Verify is the reviewer's checklist, and the duty is a review duty.
+
+> #### Output epoch
+>
+> Any change that can move an output's bytes raises `OUTPUT_EPOCH` in `src/build/cache.rs` in
+> the same PR, whether or not a golden catches it. That includes codec settings, pixel maths, and
+> a `Cargo.lock` bump of a codec, resize or SVG crate. The goldens see pixels and two lossless
+> encoders, never lossy bytes or decoders. CI fails a PR that changes an existing recipe golden
+> without the raise; nothing else checks it. A reviewer who cannot rule a byte change out asks for
+> the raise: a needless one costs one cache rebuild, and a missed one serves stale outputs.
+
+**CHANGELOG.md**, under `## [Unreleased]`, in a `### Fixed` subsection (add it if absent):
+
+> - `build` no longer serves an output from the cache when the binary that wrote it differs in
+>   SVG support, or in a change to output bytes within one version. The cache key now includes
+>   `svg` and an output epoch, which the lockfile records as `[env] output_epoch`. After
+>   upgrading, `build --check` reports every output as changed and says why. Run `crustyimg build`
+>   once and commit the lockfile. A crustyimg older than this release refuses the new lockfile.
+
+**RELEASING.md:** one checklist line, next to the version bump:
+"`OUTPUT_EPOCH` (`src/build/cache.rs`) is never reset at a release; leave it as it is."
 
 ### Overlap with other open work
 
-Design writes this map from the other work's actual file lists, never from their specs or from
-memory: `gh pr list --state open --json number,title,files` and `git branch -r` (diff each pushed
-feature branch against `main`). Record the date and time it was taken. Open PRs keep changing, so
-the build re-runs both commands at its Step 0 and records any file the map missed.
+Taken **2026-12-17 16:23 PST** from `gh pr list --state open --json number,title,files` and
+`git branch -r` (each branch ahead of `main` diffed against it):
 
-- `PR #NNN` (`<branch>`) — touches `<file>` that this spec also touches; <how they meet>
-- (or: none, as of <date time>)
+- `PR #288` (`docs/spec-171-design-prompt`) touches this spec's `-timeline.md`. It carries the
+  design prompt and edits the timeline's design line. This design commit rewrites the same line,
+  so #288 conflicts there once this lands. Resolve it by keeping this commit's line.
+- Stale branches that touch shared files, none with an open PR:
+  - `ci/spec-169-slim-wasm-gate` and `docs/agents-rules-spec-165-168` (both merged as #284 and #282);
+  - `docs/agents-signoff` (2026-08-18, `AGENTS.md`);
+  - `verify/spec-110-orientation` (`AGENTS.md`, `docs/cli-reference.md`);
+  - `verify/spec-111-build-recipes` (`src/cli/build.rs`).
+
+  These are not live work.
+- **SPEC-158** (reserved, not designed): `src/build/` and `src/cli/build.rs`. This spec touches
+  `run_build` (three lines), `LockEnv`, `current_env`, `tool_change` and doc comments in `lock.rs`.
+  It does not touch `cache_key_for`, `target_recipe_hash`, `from_toml`, `to_toml` or `diff`.
+- **B1+B2** (the release gate, not yet a spec) will touch `.github/workflows/`. This spec touches
+  `ci.yml`'s `check` job only: its `Checkout` step (`fetch-depth: 2`) and the new step
+  `Output epoch moves with the goldens`.
+
+Build re-runs both commands at its Step 0 and records any file this map missed.
 
 ### Prior related work
 
-- `SPEC-YYY` (shipped) — <one-line summary, if relevant>
-- `PR #NNN` — <link, if relevant>
+- SPEC-064 (the cache), SPEC-066 (the lockfile), SPEC-102 (`avif` default), SPEC-129 (asset content
+  in the key; the shape this spec follows), SPEC-141 (the recipe corpus goldens), SPEC-123 (AVIF
+  determinism across thread counts).
 
 ### Out of scope (for this spec specifically)
 
@@ -583,15 +1219,29 @@ the build re-runs both commands at its Step 0 and records any file the map misse
 - SPEC-158: the lockfile size contract and hash-one-read-encode-another. `cache_key_for`'s read
   path is not touched; the epoch is absorbed inside `compute_key_with_schema`.
 - A git revision or a full dependency fingerprint in the key (reconciliation E02). A
-  `Cargo.lock` crate-list pin and lossy-byte goldens are question 3, filed separately.
+  `Cargo.lock` crate-list pin and lossy-byte goldens: ruling 3, filed separately.
 - Cross-target byte identity: it stays per target, and `--strict` behaviour does not change.
 - `CACHE_SCHEMA_VERSION` 2 and E11's per-output diagnostics in the entry frame.
 - The version bump, the CHANGELOG `[0.9.0]` section and the migration note (B4).
-- A lockfile `version` bump (see "The epoch's shape").
+- A lockfile `version` bump (Call 5).
+- A self-test mode for `scripts/check-output-epoch.sh`. The rows are run by hand at build and
+  verify. If a later spec touches the script, it adds one.
 
 ## Notes for the Implementer
 
-Gotchas, style preferences, reuse opportunities.
+- **Write the tests first and run them red.** Record each one's failure message in Build
+  Completion. FT-10 is green on `main` by design.
+- **Driven results here are macOS / aarch64 only.** Linux and Windows run FT-8, FT-5 and FT-6 in
+  CI for the first time at the build's PR. Read those legs (and the lean job for FT-7) before
+  calling it green. A green macOS run is not the matrix.
+- **FT-7 runs only in the advisory `lean` job.** Quote its `ok` line from that job's log. Libtest
+  prints the `test … ok` lines without `--show-output`, so they reach the log.
+- **Drive `--check` before a plain `build`** whenever you test an old lockfile. A plain `build`
+  rewrites the lockfile and fakes a pass (the frame paid for this).
+- **Isolate `CARGO_TARGET_DIR`** for the lean and default runs, a separate one each.
+- **The digest literal:** record what FT-5 computes. Call 2's value is from a Python model.
+- **Comments and user-facing text are behaviour-first, with no spec or DEC ids** (the drift
+  line, the CI messages, the doc comments). DEC amendments may name the spec.
 
 ---
 
