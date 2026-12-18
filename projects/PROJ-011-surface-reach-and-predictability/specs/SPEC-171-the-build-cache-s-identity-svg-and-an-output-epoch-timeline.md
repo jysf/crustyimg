@@ -15,6 +15,6 @@ Cycle prompts live in `prompts/SPEC-171-<cycle>.md`.
   12 failing tests, size S. The D1 tests seed this build's key with `svg` added or removed (the lean leg also lacks `avif`), so FT-7
   (lean, advisory) and FT-8 (required legs) are red on the dropped-`svg` copy and green on the prototype, both driven. The CI step
   is on the required ubuntu `check` leg, with eight script rows driven. The `--check` note line is driven against a 0.8.2 lockfile. macOS-only.
-- [ ] **build** — `prompts/SPEC-171-build.md` (the orchestrator writes it)
+- [ ] **build** — `prompts/SPEC-171-build.md` (written 2026-12-17; Sonnet builds, Opus verifies; carries the added-golden ruling)
 - [ ] **verify**
 - [ ] **ship**
