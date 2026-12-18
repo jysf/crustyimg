@@ -667,9 +667,11 @@ mod tests {
         // 7. cache-schema version. Same argument as the crustyimg version: a
         //    const, reachable only through the schema-parameterized composition
         //    the public `compute_key` delegates to.
-        let at_schema = |s| {
+        let at = |schema, epoch, digest: &str| {
             compute_key_with_schema(
-                s,
+                schema,
+                epoch,
+                digest,
                 &b.version,
                 &b.features,
                 &b.recipe,
@@ -679,14 +681,42 @@ mod tests {
             )
         };
         assert_eq!(
-            at_schema(CACHE_SCHEMA_VERSION),
+            at(
+                CACHE_SCHEMA_VERSION,
+                OUTPUT_EPOCH,
+                OUTPUT_EPOCH_GOLDEN_DIGEST
+            ),
             k,
-            "compute_key must fold in the schema const"
+            "compute_key must fold in the schema, epoch and digest consts"
         );
         assert_ne!(
-            at_schema(CACHE_SCHEMA_VERSION + 1),
+            at(
+                CACHE_SCHEMA_VERSION + 1,
+                OUTPUT_EPOCH,
+                OUTPUT_EPOCH_GOLDEN_DIGEST
+            ),
             k,
             "cache-schema version must affect the key"
+        );
+
+        // 8. output epoch. A compiled-in const too, so only the parameterized
+        //    composition can show it is load-bearing.
+        assert_ne!(
+            at(
+                CACHE_SCHEMA_VERSION,
+                OUTPUT_EPOCH + 1,
+                OUTPUT_EPOCH_GOLDEN_DIGEST
+            ),
+            k,
+            "output epoch must affect the key"
+        );
+
+        // 9. recorded golden-corpus digest: re-recording it moves every key even
+        //    when the epoch number stays put.
+        assert_ne!(
+            at(CACHE_SCHEMA_VERSION, OUTPUT_EPOCH, "another-digest"),
+            k,
+            "recorded golden digest must affect the key"
         );
     }
 
@@ -730,6 +760,102 @@ mod tests {
         assert_eq!(sig.contains("avif"), cfg!(feature = "avif"));
         assert_eq!(sig.contains("heic"), cfg!(feature = "heic"));
         assert_eq!(sig.contains("webp-lossy"), cfg!(feature = "webp-lossy"));
+        assert_eq!(
+            sig.split(',').any(|f| f == "svg"),
+            cfg!(feature = "svg"),
+            "svg decides whether an SVG source decodes, so it is part of the signature"
+        );
+        assert_eq!(
+            sig,
+            signature_of(KEYED_FEATURES.iter().filter(|r| r.1).map(|r| r.0)),
+            "the signature is signature_of over this build's compiled-in rows"
+        );
+    }
+
+    /// Problems between a `Cargo.toml`'s `[features]` and the two lists: names in
+    /// neither, names in both, and listed names that are not features.
+    fn feature_table_problems(
+        cargo_toml: &str,
+        keyed: &[&str],
+        neutral: &[&str],
+    ) -> (Vec<String>, Vec<String>, Vec<String>) {
+        let doc: toml::Table = cargo_toml.parse().expect("Cargo.toml parses");
+        let features: Vec<String> = doc["features"]
+            .as_table()
+            .expect("[features] is a table")
+            .keys()
+            .filter(|k| k.as_str() != "default")
+            .cloned()
+            .collect();
+        let in_neither = features
+            .iter()
+            .filter(|f| !keyed.contains(&f.as_str()) && !neutral.contains(&f.as_str()))
+            .cloned()
+            .collect();
+        let in_both = keyed
+            .iter()
+            .filter(|f| neutral.contains(f))
+            .map(|f| (*f).to_owned())
+            .collect();
+        let not_features = keyed
+            .iter()
+            .chain(neutral.iter())
+            .filter(|f| !features.iter().any(|g| g == *f))
+            .map(|f| (*f).to_owned())
+            .collect();
+        (in_neither, in_both, not_features)
+    }
+
+    #[test]
+    fn every_cargo_feature_is_keyed_or_byte_neutral() {
+        let keyed: Vec<&str> = KEYED_FEATURES.iter().map(|r| r.0).collect();
+        let (in_neither, in_both, not_features) = feature_table_problems(
+            include_str!("../../Cargo.toml"),
+            &keyed,
+            BYTE_NEUTRAL_FEATURES,
+        );
+        assert!(
+            in_neither.is_empty(),
+            "Cargo.toml features in neither KEYED_FEATURES nor BYTE_NEUTRAL_FEATURES: {in_neither:?}"
+        );
+        assert!(in_both.is_empty(), "features in both lists: {in_both:?}");
+        assert!(
+            not_features.is_empty(),
+            "listed names that are not Cargo features: {not_features:?}"
+        );
+        assert!(keyed.contains(&"svg"), "svg decides whether SVG decodes");
+
+        // The checker itself: each kind of problem is reported on a table of its own.
+        let table = "[features]\ndefault = [\"a\"]\na = []\nb = []\n";
+        assert_eq!(
+            feature_table_problems(table, &["a"], &[]).0,
+            vec!["b".to_owned()],
+            "a feature in neither list"
+        );
+        assert_eq!(
+            feature_table_problems(table, &["a", "b"], &["b"]).1,
+            vec!["b".to_owned()],
+            "a feature in both lists"
+        );
+        assert_eq!(
+            feature_table_problems(table, &["a", "b", "ghost"], &[]).2,
+            vec!["ghost".to_owned()],
+            "a listed name that is not a feature"
+        );
+        assert_eq!(
+            feature_table_problems(table, &["a", "b"], &[]),
+            (vec![], vec![], vec![]),
+            "`default` is skipped by name"
+        );
+    }
+
+    #[test]
+    fn signature_of_keeps_only_keyed_names_sorted_and_deduped() {
+        assert_eq!(signature_of(["webp-lossy", "avif"]), "avif,webp-lossy");
+        assert_eq!(signature_of(["svg", "svg"]), "svg");
+        assert_eq!(signature_of(["display", "watch", "nonsense"]), "");
+        assert_eq!(signature_of([]), "");
+        assert_eq!(signature_of(["heic", "svg", "avif"]), "avif,heic,svg");
     }
 
     #[test]

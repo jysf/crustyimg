@@ -548,7 +548,88 @@ bytes = 100
             crustyimg_version: "0.4.0".to_owned(),
             target: target.to_owned(),
             features: String::new(),
+            output_epoch: 0,
         }
+    }
+
+    #[test]
+    fn lockfile_without_output_epoch_reads_as_epoch_zero() {
+        let lock = BuildLock::from_toml(VALID).expect("an older lockfile still parses");
+        assert_eq!(lock.env.output_epoch, 0);
+        assert_eq!(
+            current_env().output_epoch,
+            crate::build::cache::OUTPUT_EPOCH
+        );
+
+        let mut env = env("aarch64-macos");
+        env.output_epoch = 1;
+        let text = BuildLock::new(env, vec![]).to_toml().unwrap();
+        assert!(text.contains("output_epoch = 1"), "{text}");
+    }
+
+    #[test]
+    fn rejects_an_unknown_env_field() {
+        let text = VALID.replace("features = \"\"", "features = \"\"\ncodec = \"x\"");
+        let err = BuildLock::from_toml(&text).expect_err("an unknown [env] field is refused");
+        assert!(matches!(err, LockError::Parse(_)), "{err:?}");
+        assert!(err.to_string().contains("codec"), "{err}");
+    }
+
+    #[test]
+    fn tool_change_names_each_changed_field_only() {
+        const REFRESH: &str = "run `crustyimg build` once and commit crustyimg.build.lock";
+        let base = env("aarch64-macos");
+        let with = |f: &dyn Fn(&mut LockEnv)| {
+            let mut e = base.clone();
+            f(&mut e);
+            e
+        };
+
+        let version = tool_change(&base, &with(&|e| e.crustyimg_version = "0.9.0".into()))
+            .expect("a version change is a tool change");
+        assert!(version.contains("version 0.4.0 → 0.9.0"), "{version}");
+        assert!(!version.contains("features"), "{version}");
+        assert!(!version.contains("output epoch"), "{version}");
+        assert!(version.contains(REFRESH), "{version}");
+
+        // An empty feature set prints as a word, not as nothing.
+        let features = tool_change(&base, &with(&|e| e.features = "avif,svg".into()))
+            .expect("a feature change is a tool change");
+        assert!(features.contains("features none → avif,svg"), "{features}");
+        assert!(!features.contains("version"), "{features}");
+        assert!(!features.contains("output epoch"), "{features}");
+        assert!(features.contains(REFRESH), "{features}");
+
+        let epoch = tool_change(&base, &with(&|e| e.output_epoch = 1))
+            .expect("an epoch change is a tool change");
+        assert!(epoch.contains("output epoch 0 → 1"), "{epoch}");
+        assert!(!epoch.contains("version"), "{epoch}");
+        assert!(!epoch.contains("features"), "{epoch}");
+        assert!(epoch.contains(REFRESH), "{epoch}");
+
+        let all = tool_change(
+            &base,
+            &with(&|e| {
+                e.crustyimg_version = "0.9.0".into();
+                e.features = "avif,svg".into();
+                e.output_epoch = 1;
+            }),
+        )
+        .expect("three changes");
+        let (v, f, o) = (
+            all.find("version 0.4.0 → 0.9.0").expect("version"),
+            all.find("features none → avif,svg").expect("features"),
+            all.find("output epoch 0 → 1").expect("epoch"),
+        );
+        assert!(v < f && f < o, "order is version, features, epoch: {all}");
+        assert!(all.contains(REFRESH), "{all}");
+
+        assert_eq!(
+            tool_change(&base, &with(&|e| e.target = "x86_64-linux".into())),
+            None,
+            "a target-only difference is the cross-env rule's, not a tool change"
+        );
+        assert_eq!(tool_change(&base, &base), None);
     }
 
     #[test]

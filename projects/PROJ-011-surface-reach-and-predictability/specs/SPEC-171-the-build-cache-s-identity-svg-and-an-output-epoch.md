@@ -20,7 +20,7 @@ repo:
 
 agents:
   architect: claude-opus-5-5
-  implementer: claude-opus-4-7     # usually same Claude, different session
+  implementer: claude-sonnet-5-5   # usually same Claude, different session
   created_at: 2026-12-17
 
 references:
@@ -501,6 +501,7 @@ All four answered by the maintainer on **2026-12-17**, each as the frame recomme
 2. **Answered 2026-12-17:** in scope, XS. `--check` prints one line naming a tool change (`crustyimg_version`, `features`, `output_epoch`) before the per-output drift lines, and the exit code stays 7. `--frozen` is covered if it reaches the same path (it does: a clap alias).
 3. **Answered 2026-12-17:** no extra byte guards in B3. Lossy-byte goldens and a `Cargo.lock` crate list stay in the unscheduled STAGE-063 item. The AGENTS.md review duty is the guard for 0.9.0.
 4. **Answered 2026-12-17:** no `CACHE_SCHEMA_VERSION` bump. Amend DEC-058: the schema is for the cache's own logic and entry frame, a key-composition change that already moves every key needs no bump, and schema 2 stays reserved for E11.
+5. **Answered 2026-12-17 (design's open question):** keep the `--diff-filter=a` exemption. An added golden needs no epoch raise; a changed, deleted or renamed one does, and an added golden still moves every key through the digest.
 
 The questions as the frame asked them:
 
