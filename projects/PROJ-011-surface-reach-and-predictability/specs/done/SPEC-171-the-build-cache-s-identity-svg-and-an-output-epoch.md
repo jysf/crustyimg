@@ -101,17 +101,17 @@ cost:
     - cycle: ship
       agent: claude-sonnet-5-5
       interface: claude-code
-      tokens_total: 1129991
+      tokens_total: 1920951
       tokens_breakdown:
-        input: 28
-        output: 8763
-        cache_creation: 72958
-        cache_read: 1048242
-      estimated_usd: 0.72
-      note: "this session, measured after its push from the session JSONL; 14 messages, no subagents; deduped by message.id (max output_tokens); Sonnet $3/$15, cache_creation x1.25, cache_read x0.10"
+        input: 44
+        output: 12488
+        cache_creation: 80238
+        cache_read: 1828181
+      estimated_usd: 1.04
+      note: "this session, measured after its push from the session JSONL; 22 messages, no subagents; deduped by message.id (max output_tokens); Sonnet $3/$15, cache_creation x1.25, cache_read x0.10"
   totals:
-    tokens_total: 50983172
-    estimated_usd: 31.10
+    tokens_total: 51774132
+    estimated_usd: 31.42
     session_count: 6
 ---
 
@@ -1428,7 +1428,7 @@ from the process-focused build reflection above.*
    was caught at design, because the lean leg lacks `avif` too and so its key differs anyway. It was caught
    cheaply, in the next cycle and before any code, but the frame had called the plan driven; the frame's own
    check should have been to confirm the seed's key differs from the key under test in the dimension being
-   tested. (d) **Cost.** $30.38 through the punch list (frame $6.27, design $7.34, build $6.88, verify $7.82,
+   tested. (d) **Cost.** $30.38 through the punch list ($31.42 with this ship session) (frame $6.27, design $7.34, build $6.88, verify $7.82,
    punch list $2.07), against SPEC-169's $14.18 and SPEC-162's $11.24. Build and verify were each about a
    quarter (23% and 26%); frame and design together were 45%. The money went where the spec's risk was: a
    cache key has many ways to be wrong, and each of the eight mutants and the CI proof took a full build.
