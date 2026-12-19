@@ -22,6 +22,8 @@ Cycle prompts live in `prompts/SPEC-172-<cycle>.md`.
   upload PR #295 (base = feature branch) ran all four smoke legs `SMOKE OK` on their own runners and the gate's PR
   path (`nothing decided`, token reads ok); closed. Punch: exact C9 match on the smoke step (`|| true` passed), three
   `(DEC-111)` comment ids, the checklist's branch name; plus four maintainer-chosen rows killing surviving mutants.
-- [ ] **punch list** (`prompts/SPEC-172-punchlist.md`, Sonnet; no re-verify)
+- [x] **punch list** (`prompts/SPEC-172-punchlist.md`, Sonnet, 2026-12-19) — PR #294 at dfbda7e4, code at b87157cd,
+  CI green there. C9 matches the smoke step exactly (NC-C9h red), ids dropped, checklist names the branch; new rows
+  G25, S16, P10 and G6's restored line each red under their mutant. Totals: gate 28, smoke 20, PNG 10, pipeline 9.
 - [ ] **branch tag** (AC-23, maintainer, on the punch list's head, before merge)
 - [ ] **ship**
