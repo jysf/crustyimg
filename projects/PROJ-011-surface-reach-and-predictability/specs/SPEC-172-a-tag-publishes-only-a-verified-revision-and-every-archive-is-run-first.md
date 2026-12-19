@@ -7,7 +7,7 @@
 task:
   id: SPEC-172
   type: story                      # epic | story | task | bug | chore
-  cycle: design  # frame | design | build | verify | ship
+  cycle: build  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: M                    # S | M | L  (L means split it)
@@ -24,7 +24,7 @@ agents:
   created_at: 2026-12-19
 
 references:
-  decisions: [DEC-111, DEC-052, DEC-040]
+  decisions: [DEC-111, DEC-052, DEC-040, DEC-015]
   constraints: []
   related_specs: [SPEC-144, SPEC-171]
 
@@ -391,19 +391,12 @@ None is in a dist-generated file. `release.yml` is already on `checkout@v6`, `up
 
 ### Open maintainer questions
 
-- **Q-M1. B1's home is `local-artifacts-jobs`, not "the plan stage".** `plan-jobs` cannot stop `host`
-  (Q1). *Recommend:* accept `local-artifacts-jobs` for the gate and `global-artifacts-jobs` for the
-  smoke, and read the row's "plan stage" as "before any build output is used".
-- **Q-M2. `skipped` is not success.** A tag must sit on a commit whose `ci.yml` ran every job.
-  *Recommend:* yes. The release commit always qualifies, because `Cargo.toml` is a code path.
-- **Q-M3. The negative control is a branch-commit tag (`0.0.0-gate.1`), not a tag on `main`.** A
-  prerelease tag on a current commit dies in `dist plan` before the gate, a vacuous pass. *Recommend:*
-  run the Q4 checklist from the feature branch before merge, maintainer-driven.
-- **Q-M4. Fail fast, don't wait.** *Recommend:* yes. Re-run the failed gate job once CI is green.
-- **Q-M5, outside this spec, for B4/B5: rc.1 needs `Cargo.toml` = `0.9.0-rc.1`.** dist refuses a tag
-  whose version no package has (driven: exit 255). The plan's B4 row says "`Cargo.toml` 0.9.0" and §1
-  tags `v0.9.0-rc.1` first. *Recommend:* B4 bumps to `0.9.0-rc.1`, and 0.9.0 is a second bump after
-  rc.1. Filed in STAGE-063.
+All five answered by the maintainer on 2026-12-19:
+- **Q-M1 — accepted (2026-12-19).** The gate is in `local-artifacts-jobs` (`./release-gate`), the smoke in `global-artifacts-jobs` (`./release-smoke`); the B1 row's "plan stage" reads as "before any build output is used".
+- **Q-M2 — accepted (2026-12-19): `skipped` is not success.** Every job of the latest attempt must be `success`; the docs-only refusal names the cause and says to tag the release commit itself.
+- **Q-M3 — accepted (2026-12-19).** The maintainer runs the branch-tag control (`v0.0.0-gate.1` on a throwaway feature-branch commit) before merge; design writes its final checklist; nobody in design or build pushes a tag.
+- **Q-M4 — accepted (2026-12-19): fail fast.** No waiting loop; a run not completed is a refusal that says to wait, then use Re-run failed jobs.
+- **Q-M5 — accepted (2026-12-19), for B4 and B5, not this spec.** B4 bumps `Cargo.toml` to `0.9.0-rc.1`; 0.9.0 gets a second bump after rc.1 (noted on the STAGE-063 rc.1 item).
 
 ### Out of scope (for this spec specifically)
 
@@ -417,33 +410,595 @@ None is in a dist-generated file. `release.yml` is already on `checkout@v6`, `up
 - `pr-run-mode = "upload"` on `main` (scratch PR only).
 - SBOM.
 
+## Design
+
+*Designed 2026-12-19 on `main` @ 1ef21e60, cargo-dist 0.32.0. Same labels as the frame: **driven**,
+**macOS-only** (driven on an arm64 Mac), **read, not driven**. Every prototype below lived in a scratch
+clone in the session scratchpad, never in this repo. The build writes the real files from this text.*
+
+### Corrections to the frame
+
+- **D-1. A short SHA does NOT make the compare call fail** (frame Q3). Driven:
+  `gh api repos/jysf/crustyimg/compare/main...5a91230` returned `status: behind`, `behind_by: 384`. The
+  runs query with `head_sha=5a91230` returned `total_count: 0`, so a short SHA would still be refused,
+  but only through "no run". The gate therefore validates `^[0-9a-f]{40}$` itself, first (row G19).
+- **D-2. A hand edit to `host.if` turns C2 red as well as C1** (frame Q1 implied C1 only). Driven:
+  `dist plan` exits 255 on an out-of-date `release.yml`. So C8's own sensitivity was driven with a
+  stand-in `dist` that passes C1 and C2 (NC-C8 below).
+- **D-3. `custom-release-smoke` gets no caller-level `if:` from dist** (driven: only the gate's caller
+  job has one). On a PR in `plan` mode it is skipped because `build-local-artifacts` is skipped.
+- **D-4. `secrets: inherit` is on both new caller jobs** (dist's output, driven). Neither called
+  workflow may read a secret; C9 asserts that.
+- Not a correction, a fact the frame lacked: `ci.yml` has had **no re-run attempt** in its last 600 runs
+  (driven). The re-run evidence below is the v0.8.2 `Release` run 41251779509, which had three attempts.
+
+### The gate: `scripts/release-gate.sh`
+
+**Inputs, all from the runner, none passed as arguments:**
+- the commit: `GITHUB_SHA`. In a called workflow the `github` context is the caller's, so on a tag push
+  this is the tagged commit. Validated as 40 lowercase hex before any call (D-1). v0.8.2's Release
+  `--target` was this same value (read, not driven, from `release.yml:274`).
+- the repository: `GITHUB_REPOSITORY`, validated as `owner/name`.
+- the event: `GITHUB_EVENT_NAME`, `GITHUB_REF`, `GITHUB_REF_TYPE`.
+- the token: `GH_TOKEN: ${{ github.token }}` on the step, with `actions: read` and `contents: read`.
+
+**What it keys on: the event the runner reports, cross-checked against the ref.** It never reads a
+string the workflow computes (`inputs.plan`, `needs.plan.outputs.tag`), and the fixture directory is a
+script variable set only by `--self-test`, never read from the environment.
+- `push` with `GITHUB_REF_TYPE=tag` and `GITHUB_REF=refs/tags/*` → the gate.
+- `pull_request` with `GITHUB_REF=refs/pull/*` → **decides nothing.** It prints `NOT A TAG PUSH`, makes
+  the two reads a tag push needs (compare `main...main`, and one `ci.yml` run) so the scratch PR proves
+  the token's permissions, and ends `GATE: pull request, nothing decided.`, exit 0. It never prints
+  `GATE PASSED` (row G20, and mutant GM7 below). A tag push can never arrive with
+  `GITHUB_EVENT_NAME=pull_request`, so no tag can reach this exit.
+- `pull_request` with any other ref, a branch push, or any other event → refused, exit 1.
+- C9 forbids `if:`, `continue-on-error` and any secret in `release-gate.yml`, and requires a step whose
+  `run` is exactly `scripts/release-gate.sh`, so a later edit cannot add `|| true` or an argument
+  (NC-C9d). GitHub's docs say a workflow cannot overwrite the `GITHUB_*` defaults (read, not driven).
+
+**On a tag push it evaluates both checks and prints every refusal before it exits** (the branch-tag
+control relies on that):
+1. **On `main`:** `GET repos/{repo}/compare/main...{sha}`. `identical` or `behind` passes; `ahead`,
+   `diverged`, an unreadable answer or a failed call refuses.
+2. **CI:** `GET repos/{repo}/actions/workflows/ci.yml/runs?head_sha={sha}&event=push&branch=main&per_page=100`.
+   - Filter again in jq (`event == "push"`, `head_branch == "main"`, `head_sha == sha`); never trust the
+     query alone (row G11: each of its three runs fails exactly one clause, so dropping any one clause
+     admits a run and turns G11 red).
+   - **Newest = highest `run_number`.** A re-run keeps its run number and raises `run_attempt`. Driven
+     over the last 100 `main` push runs: ordering by `run_number`, by `id` and by `created_at` agree.
+   - Not `completed` → the in-progress refusal (ruling 4, no waiting). `conclusion != success` → refuse.
+   - `GET repos/{repo}/actions/runs/{id}/attempts/{run_attempt}/jobs?per_page=100`, the **latest attempt**.
+     `total_count` must equal the listed count (paging), and must be at least 1.
+   - Every job `success` passes. Only `skipped` among the rest → the docs-only refusal (ruling 2).
+     Anything else → the job list refusal.
+
+**Re-runs (driven, read-only, on the v0.8.2 Release run 41251779509):** attempt 1 lists 9 jobs, with
+`build-local-artifacts (aarch64-apple-darwin)` `cancelled`. Attempt 3 lists all 9 again: the four
+builds, `plan`, `build-global-artifacts`, `host`, `publish-homebrew-formula` and `announce`, every one
+`success`. The jobs that were not re-run are listed again under the new attempt with their old
+`started_at` (for example `plan`, 23:15:51 in all three attempts). The run itself reports
+`run_attempt: 3`, `completed/success`, and keeps its `created_at`. So after "Re-run failed jobs" on a
+`ci.yml` run, the gate reads `run_attempt` from the run, asks for that attempt's jobs, and sees the
+complete list (rows G14 and G15; mutant GM1 reads attempt 1 and turns G14 red).
+
+**Several push runs for one SHA:** none in the last 600 `ci.yml` runs (driven). The rule is to take the
+highest `run_number`. Rows G16 list the failing newer run first and then last; `.[0]` (GM2) turns
+the newest-last row red, and `last` would turn the newest-first row red.
+
+**Refusal messages, as driven against the real API** (prototype, macOS-only, read-only GETs;
+`GITHUB_REF=refs/tags/v0.0.0-design`):
+- **docs-only** (889c6b62, run 50456154883), exit 1:
+  ```
+  GATE REFUSED: 889c6b62998628d12a083e6f0495a7bc094bde48 is a docs-only commit: ci.yml run 50456154883 passed but skipped these jobs:
+    skipped: wasm round-trip tests (Node)
+    skipped: lean build (--no-default-features)
+    skipped: heic feature (build / test / clippy, system libheif)
+    skipped: webp-lossy feature (build / test / clippy)
+    skipped: msrv (rust 1.90.0)
+    skipped: ddphotos page parity (native vs wasm)
+  Tag the release commit itself, the last commit whose ci.yml ran every job, not a later docs-only commit.
+  GATE: 1 refusal(s); nothing is published.
+  ```
+  `main`'s tip 1ef21e60 gives `compare status: identical` and then the same refusal (run 50465223674).
+- **cancelled** (73c505a3, run 48223905581, 0 jobs), exit 1:
+  `GATE REFUSED: ci.yml run 48223905581 on 73c505a3ffb507e90d72e2ad3b3d1fb7d3325a36 concluded cancelled, not success. Fix main, or re-run ci.yml until it passes, then use Re-run failed jobs on this Release run.`
+- **failed run** (085859a1, run 47245572013, ddphotos parity failed), exit 1: the same line with
+  `concluded failure`.
+- **not on `main`** (1a1e7de0, now `diverged`, ahead 1, behind 2), exit 1, both refusals:
+  ```
+  GATE REFUSED: 1a1e7de0a78b755986bb6330404925790524deb6 is not an ancestor of main (compare status: diverged). Tag a commit on main.
+  GATE REFUSED: no ci.yml push run on main for 1a1e7de0a78b755986bb6330404925790524deb6. Push the commit to main and wait for ci.yml, or tag a commit that has one.
+  GATE: 2 refusal(s); nothing is published.
+  ```
+- **in progress** (fixture only: no `main` run was running when driven), exit 1:
+  `GATE REFUSED: ci.yml run 9 on <sha> is in_progress, not completed. Wait for it to finish, then use Re-run failed jobs on this Release run.`
+- **passes:** v0.8.2 `5a912302` (`behind`, run 41251294850, `all 13 ci.yml jobs succeeded … GATE PASSED`)
+  and 4bd5e4d8 (run 50440918193, 14 jobs), exit 0.
+- **pull request** (real token, read-only), exit 0: `NOT A TAG PUSH: pull request (refs/pull/293/merge)…`,
+  `token check: compare API readable`, `token check: Actions API readable`, `GATE: pull request, nothing decided.`
+
+Exit codes: 0 passed or a pull request, 1 refused, 2 usage. DEC-015 governs the CLI's codes, not these
+scripts; they follow `release-publish-guard.sh`'s 0/1/2. A failed API call is a refusal (exit 1) whose
+message says nothing is published.
+
+### "Skipped never passes `host`": where it is enforced
+
+`host.if` accepts `skipped` or `success` from each new job (driven, D-3). On a tag push:
+- the gate's caller job has dist's `if: publishing == 'true' || pr_run_mode == 'upload'`, and
+  `publishing` is `!github.event.pull_request`, so it is true on every tag push. C1 pins that line,
+  because it is generated;
+- the smoke's caller job has no `if:` (D-3). It is skipped only if a `needs` job failed or was skipped.
+  A failed gate makes it skipped, but then `host.if` already fails on the gate. A skipped
+  `build-local-artifacts` would also skip it. That is dist's own "skipped is fine" rule for an empty
+  build matrix, which C2 rules out by asserting four targets. It is recorded as a residual risk; this
+  spec does not change it;
+- inside the two called workflows, **C9** fails on any `if:` or `continue-on-error` on any job or any
+  step. A called workflow whose jobs all skip reports success to its caller (read, not driven).
+  C9 also pins the four smoke legs (target = runner, the same pairs as C2), `workflow_call` as the only
+  trigger, no `secrets.` reference, and the steps that decide.
+
+### The smoke: `scripts/release-smoke.sh` and `scripts/png-check.py`
+
+- **Interface:** `scripts/release-smoke.sh <target> <artifact-dir> <plan.json>`, run from the repo root,
+  and `--self-test`. Exit 0 ok, 1 failed, 2 usage.
+- **Archive lookup, from the manifest, never a glob:** the one entry in `.artifacts` with
+  `kind == "executable-zip"` and `target_triples == [<target>]`. Zero or two is a failure. The binary's
+  path is that entry's single `executable` asset (`crustyimg`, or `crustyimg.exe` for Windows). Driven
+  on `dist plan`: exactly one archive per target; the shell installer lists four targets but is
+  `kind: installer` and is ignored (row S10d). The workflow passes `inputs.plan`, which on a tag push
+  is `dist host --steps=create`'s manifest (`release.yml:80`), as `smoke-in/plan.json`.
+- **Which files a leg sees:** `actions/download-artifact@v8` with `name: artifacts-build-local-<target>`,
+  an exact artifact name. The build uploads it as `artifacts-build-local-${{ join(matrix.targets, '_') }}`
+  (`release.yml:163`), and each build leg has one target. A sibling's archive is never downloaded. If
+  one were, the map still picks by name: row S9 puts a good sibling beside a wrong archive, and the
+  glob mutant SM1 passes it. Archives land at the artifact's root (read, not driven; the scratch PR
+  proves it).
+- **Layout (driven, macOS-only):** the local `dist build` tarball holds `crustyimg-aarch64-apple-darwin/crustyimg`.
+  The zip layout (files at the root) is read, not driven. The script tries `<stem>/<exe>` and then
+  `<exe>`.
+- **Unpacking with Python's standard library** (`tarfile` with the `data` filter where present,
+  `zipfile`). That settles the `tar`-reads-zip question by not using `tar`. Git Bash's `tar` is GNU tar,
+  which may not read a zip, and which `tar` is first on `PATH` under `shell: bash` on `windows-2022` is
+  read, not driven. Python comes from `actions/setup-python@v6` with `python-version: "3.12"` on every
+  leg, so it is present by construction. The script still looks for `python3`, then `python`, needs
+  3.8+, and fails with `SMOKE FAIL: no python3 (3.8 or newer) on PATH; …` (row S11, driven with a PATH
+  that holds every other tool). A missing `jq` fails at the manifest read with
+  `SMOKE FAIL: cannot read the manifest …` (row S15, to be added at build; not driven).
+- **Windows:** `defaults.run.shell: bash` for the job; `crustyimg.exe` from the manifest; the work
+  directory is **relative to the repo root** (`smoke-work/`), not `mktemp -d`, so the native
+  `python.exe` and `crustyimg.exe` get plain relative paths and no MSYS `/tmp` path (read, not driven).
+  The prototype used `mktemp -d` on the Mac; the build changes it.
+- **Version source:** keyed on the same runner state as the gate. `push` + `GITHUB_REF_TYPE=tag` →
+  `GITHUB_REF_NAME` without its leading `v`. `pull_request` → `Cargo.toml`'s `[package]` version (the
+  same `sed` as `release-publish-guard.sh:78`). Anything else → `SMOKE FAIL`. An empty version fails.
+  The compare is exact: `"$(crustyimg --version)" = "crustyimg $VERSION"`.
+- **Content:** `--version`, then `convert --format png -o smoke-work/out.png tests/fixtures/avif/photo_128.avif`,
+  then `python -I scripts/png-check.py smoke-work/out.png 128 128`. **The SVG convert stays out.** It
+  costs a second fixture and a second size literal, and the row asks for one convert.
+- **Driven on the real local archive (macOS-only, aarch64-apple-darwin, 3,701,992-byte `.tar.xz`):**
+  - tag `v0.8.2`: `version ok: crustyimg 0.8.2` / `decode ok: 128x128 depth=8 colour=2, 49280 raw bytes` /
+    `SMOKE OK: aarch64-apple-darwin, crustyimg-aarch64-apple-darwin.tar.xz, crustyimg 0.8.2`, exit 0;
+  - tag `v0.9.0-rc.1`: `SMOKE FAIL: --version printed 'crustyimg 0.8.2', expected 'crustyimg 0.9.0-rc.1'`, exit 1;
+  - `pull_request`: version from `Cargo.toml`, `SMOKE OK`, exit 0;
+  - target `x86_64-apple-darwin` with only the aarch64 archive present:
+    `SMOKE FAIL: archive crustyimg-x86_64-apple-darwin.tar.xz not found in target/distrib.`, exit 1.
+- **A bug the self-test found in the prototype** (trap 15's shape): `py=$(find_python)` with `fail`
+  inside the substitution exited with the message captured and lost (S11 and S13b printed nothing).
+  `find_python` and `expected_version` now set globals and are never called inside `$(…)`. The build
+  keeps that shape; the Notes say why.
+- **`png-check.py`:** stdlib only (`struct`, `zlib`). It checks the signature, every chunk's CRC, that the
+  file ends at `IEND`, that `IHDR` comes first and is 13 bytes, the expected width and height, a known
+  colour type with no interlace, and that the `IDAT` data inflates to exactly
+  `h × (1 + ⌈w × channels × depth / 8⌉)` bytes. It writes its own valid PNGs for its self-test
+  (`make_png`), so it shares no code with the binary.
+
+### The workflows
+
+- **`.github/workflows/release-gate.yml`**: `on: workflow_call` with input `plan` (dist passes it,
+  unused). Top-level `permissions: contents: read`. One job `gate` on `ubuntu-22.04`, job permissions
+  `actions: read` and `contents: read`. Steps: `actions/checkout@v6` with `persist-credentials: false`;
+  `run: scripts/release-gate.sh --self-test`; `run: scripts/release-gate.sh` with
+  `env: GH_TOKEN: ${{ github.token }}`. No `if:`, no `continue-on-error`, no `secrets.`.
+- **`.github/workflows/release-smoke.yml`**: `on: workflow_call` with input `plan`. Top-level
+  `permissions: contents: read`. One job `smoke`, `name: smoke (${{ matrix.target }})`,
+  `strategy.fail-fast: false`, `matrix.include` of exactly the four `target`/`runner` pairs,
+  `runs-on: ${{ matrix.runner }}`, `defaults.run.shell: bash`. Steps: `actions/checkout@v6`
+  (`persist-credentials: false`); `actions/setup-python@v6` with `python-version: "3.12"`;
+  `actions/download-artifact@v8` with `name: artifacts-build-local-${{ matrix.target }}` and
+  `path: smoke-in`; a step that writes `${{ inputs.plan }}` to `smoke-in/plan.json` through an `env:`
+  variable (never inline in the script); `run: scripts/release-smoke.sh "${{ matrix.target }}" smoke-in smoke-in/plan.json`.
+- Both header comments say what the job refuses and why no `if:` is allowed, behaviour first with no
+  spec or DEC id (the prototype comments are in the scratch copy; the build writes its own to that rule).
+- **`dist-workspace.toml`** (driven): under `[dist]`, after `publish-jobs`:
+  ```toml
+  local-artifacts-jobs = ["./release-gate"]
+  global-artifacts-jobs = ["./release-smoke"]
+  ```
+  and in `[dist.github-custom-job-permissions]`:
+  ```toml
+  "release-gate" = { contents = "read", actions = "read" }
+  "release-smoke" = { contents = "read" }
+  ```
+  with a comment above the two hook keys saying, behaviour first, that the gate runs before any build
+  output is used, the smoke after the builds, and that `host` needs both. `dist generate --mode=ci` then
+  writes the 29-line `release.yml` diff driven here: the two caller jobs, `custom-release-gate` in
+  `build-global-artifacts.needs`, both in `host.needs`, and two clauses in `host.if`.
+- **Where the self-tests run in CI:** the `dry-run` job of `.github/workflows/publish-crates.yml`
+  already runs `check-release-pipeline.sh` and the guard's self-test on every PR that touches the release
+  path. Add three steps after `Publish guard self-test`: `scripts/release-gate.sh --self-test`,
+  `scripts/release-smoke.sh --self-test`, `python3 scripts/png-check.py --self-test`. Add
+  `.github/workflows/release-gate.yml`, `.github/workflows/release-smoke.yml`, `scripts/release-gate.sh`,
+  `scripts/release-smoke.sh` and `scripts/png-check.py` to its `on.pull_request.paths`. C7 stays green
+  with them (driven: C7 `ok` on the scratch copy, whose `publish-crates.yml` was unchanged; the build
+  re-drives C7 after adding the steps). The gate's self-test also runs inside every Release run (above).
+  The smoke's self-test uses shell-script stand-ins for the binary, so it is Unix only; it runs on the
+  dry-run job's `ubuntu-latest`.
+
+### `check-release-pipeline.sh`: the new assertions (driven on scratch copies)
+
+- **C3**, extended: `want_jobs` gains `custom-release-gate` and `custom-release-smoke`; the `needs`
+  table becomes
+  `custom-release-gate=plan`, `build-global-artifacts=plan,build-local-artifacts,custom-release-gate`,
+  `custom-release-smoke=plan,build-local-artifacts,custom-release-gate`,
+  `host=plan,build-local-artifacts,custom-release-gate,build-global-artifacts,custom-release-smoke`, the
+  rest unchanged.
+- **C8 (new): host.if requires the gate and the smoke; their jobs' uses and permissions.** For
+  `x` in `release-gate` (`{"actions":"read","contents":"read"}`) and `release-smoke` (`{"contents":"read"}`):
+  `host.if` contains exactly `(needs.custom-x.result == 'skipped' || needs.custom-x.result == 'success')`;
+  `jobs.custom-x.uses == "./.github/workflows/x.yml"`; `jobs.custom-x.permissions` equals the JSON above.
+- **C9 (new): gate and smoke workflows: workflow_call only, nothing can skip, four legs, the steps that
+  decide.** For each of `release-gate.yml` and `release-smoke.yml`: the file exists and parses;
+  its triggers are exactly `[workflow_call]`; no job and no step has `if` or `continue-on-error`
+  (the message names each, e.g. `smoke.steps[4].continue-on-error`); `tojson` contains no `secrets.`.
+  Then: `release-gate.yml` has a step whose `run` is exactly `scripts/release-gate.sh --self-test` and
+  one whose `run` is exactly `scripts/release-gate.sh`; `release-smoke.yml`'s `matrix.include` as
+  sorted `target=runner` equals
+  `aarch64-apple-darwin=macos-15,x86_64-apple-darwin=macos-15-intel,x86_64-pc-windows-msvc=windows-2022,x86_64-unknown-linux-gnu=ubuntu-22.04`;
+  exactly one step's `run` starts with `scripts/release-smoke.sh `. (The prototype printed
+  `in  steps` when the file was missing; the build makes that count default to 0.)
+- **The header** (lines 6–13) gains:
+  ```
+  #   C3  release.yml's jobs and their `needs` graph, the release gate and archive smoke included
+  #   C8  host's `if` requires the release gate and the archive smoke to pass, and
+  #       their two jobs call the right workflows with the right permissions
+  #   C9  the gate and smoke workflows cannot skip themselves: no `if:` or
+  #       `continue-on-error` on any job or step, the four smoke legs, and the steps
+  #       that run the gate and the smoke
+  ```
+  and this sentence after "Every check runs even after a failure.": `host` treats a skipped job as
+  passing, so C8 and C9 check that the gate and the smoke are named in its condition and can never
+  skip themselves.
+- **Driven results** (all macOS-only; C1 and C2 run the local `dist`):
+  - hooked copy with the new script: `ok` C1–C9, `9 checks, 0 failed`;
+  - **`main` today with the new script:** C3 red (5 lines: jobs, both jobs missing, both needs), C8 red
+    (6 lines), C9 red (6 lines: both files missing, both gate steps, `legs are []`, smoke step count);
+    C1, C2 and C4–C7 `ok`; `9 checks, 3 failed`;
+  - **NC-pipe** (both hook keys removed from `dist-workspace.toml`, regenerated; `release.yml` changed):
+    `ok C1`, `ok C2`, C3 red (`job custom-release-gate missing`, `job custom-release-smoke missing`,
+    and both needs lines), `ok` C4–C7, C8 red (6 lines), `ok C9`; `9 checks, 2 failed`;
+  - **NC-C8, `host.if`'s gate clause stripped by hand:** C1 red (`release.yml has out of date
+    contents`), C2 red (`dist plan exit 255`), C8 red, others `ok`. **With a stand-in `dist`** whose
+    `generate --check` passes and whose `plan` adds `--allow-dirty`, i.e. as if dist itself had generated
+    `host` without the clause: `ok` C1–C7, `FAIL C8: host.if lacks (needs.custom-release-gate.result == 'skipped' || needs.custom-release-gate.result == 'success')`,
+    `ok C9`, `9 checks, 1 failed`. The same stand-in on the unedited copy: `9 checks, 0 failed`;
+  - **NC-C9a–g**, one edit each, each `9 checks, 1 failed` with only C9 red:
+    a. `if:` on the gate job → `can skip or swallow a failure: gate.if`;
+    b. `continue-on-error: true` on the smoke step → `smoke.steps[4].continue-on-error`;
+    c. the `x86_64-apple-darwin` leg removed → `legs are [aarch64…, x86_64-pc-windows-msvc…, x86_64-unknown-linux-gnu…]`;
+    d. `scripts/release-gate.sh || true` → `has no step that runs exactly 'scripts/release-gate.sh'`;
+    e. `GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}` → `release-gate.yml names a secret`;
+    f. a `push:` trigger added → `triggers are [push,workflow_call]`;
+    g. `if: always()` on the download step → `smoke.steps[2].if`.
+
+### Node-20 targets (read with `gh api`, GETs only, 2026-12-19)
+
+- `actions/deploy-pages@v4` → **`@v5`**. v4.0.5's `action.yml` says `using: 'node20'`; v5.0.1's says
+  `using: 'node24'` (v5.0.0, 2026-03-25: "Update Node.js version to 24.x"). The inputs are the same in
+  both (`token`, `timeout`, `error_count`, `reporting_interval`, `artifact_name`, `preview`) and the
+  `page_url` output stays. `pages.yml:114` passes no input, and `pages.yml:111` reads
+  `steps.deploy.outputs.page_url`: no change.
+- `actions/upload-pages-artifact@v3` → **`@v5`**. v3.0.1 calls `actions/upload-artifact@v4`; **v4.0.0
+  still calls upload-artifact v4.6.2** (Node 20), so `@v4` would not clear the annotation. v5.0.0 and
+  v5.0.1 call upload-artifact v7. Since v4.0.0, dotfiles are left out unless `include-hidden-files: true`
+  (added in v5.0.0). `pages.yml:99` passes only `path: demo`. The demo publishes no dotfile:
+  `git ls-files demo` lists none, and `scripts/demo-assemble.mjs` copies only
+  `["crustyimg.js", "crustyimg_bg.wasm"]` and writes a `README.md` (`:35`, `:80–90`). So no input
+  changes. Whether the deployed site is unchanged is proved only by the first `main` push after merge
+  (read, not driven).
+- `actions/checkout@v4` → **`@v6`** (ruling: as the frame found, and as `release.yml` and `publish-*.yml`
+  already use): `ci.yml:40, 86, 139, 208, 296, 310, 354, 393, 425, 441, 451`, `pages.yml:69`,
+  `scheduled-audit.yml:23`. The only input passed is `fetch-depth` (`ci.yml:209–212`, SPEC-171's `check`
+  job), unchanged in v6. `v7.0.1` exists (2026-07-20); not taken, to match the dist-generated file.
+- `actions/setup-python@v5` → **`@v6`**: `ci.yml:97`; v6.0.0 is "Upgrade to node 24". `python-version` is
+  unchanged. `v7.x` exists; not taken, for the same reason.
+- **SPEC-171 overlap in `ci.yml`:** its output-epoch work is the `check` job's checkout at `ci.yml:207–212`
+  (`fetch-depth: 2` and its comment) and the step at `ci.yml:214–243`. The bump touches only line 208's
+  `@v4`; lines 209–243 stay byte-identical.
+
+### Coverage map (AGENTS §15)
+
+**The gate's predicate, one clause at a time, each with an input that passes every other clause:**
+- event: tag push G1; `pull_request` G20 and G20b; branch push G22; `workflow_dispatch` G23;
+- ref against event: a `pull_request` with a tag ref G21;
+- SHA format G19; repository format **G24** (to add at build: `GITHUB_REPOSITORY=bad` → `is not owner/name`);
+- compare: `identical` G2, `behind` G1, `ahead` G12a, `diverged` G12b, unreadable G18;
+- run filter: G11, which holds one run failing each of the three filter clauses;
+- newest run G16a and G16b (both list orders); none G10;
+- status G9; conclusion G3 (`failure`) and G8 (`cancelled`);
+- latest attempt G14 (and G15 for attempt 1 alone); the job count G17 (paging) and G7 (zero);
+- jobs: one failure G4, skipped only G5, skipped plus a failure G6;
+- both refusals at once G13; the token probe G20b.
+
+**Between steps:** none. The gate is one stateless read. The next observer is `host`, which reads only
+the gate job's result. A `ci.yml` re-run or a `main` force-push after the gate has passed is not seen:
+a snapshot by design. Force-push is branch protection's job and the maintainer's setting (out of scope).
+
+**The smoke, the shapes it reads:**
+- archive: `.tar.xz` with a prefix folder (S1), `.zip` at the root (S2);
+- manifest: absent target S10a, two archives S10b, file absent S10c, an installer listing the target
+  S10d, a sibling in the folder S9;
+- binary missing S12; version from a tag S1/S3, from a PR S4/S5, refused S13a/S13b; convert exits non-zero
+  S8; output not a PNG S6, the wrong size S7; no Python S11;
+- fixture missing **S14** (to add: run from a folder without `tests/fixtures/avif/photo_128.avif` →
+  `fixture … is missing`); no `jq` **S15** (to add). Neither is driven yet.
+
+**The PNG checker:** P1–P9 cover the signature, CRC, size, truncation, trailing bytes, IDAT length and
+an empty file. Each is one condition.
+
+**Fails closed: every refusal row asserts the user-visible line and the exit, and that `GATE PASSED`
+(or `SMOKE OK`) is absent.** "Must not refuse" rows sit next to them: G1, G2 and G14 for the gate,
+S1, S2 and S5 for the smoke.
+
 ## Inputs
 
-- **Files to read:** `path/to/file.ext` — why
-- **External APIs:** <name, docs link, auth>
-- **Related code paths:** `src/some/module/`
+- **Files to read:** `dist-workspace.toml`, `.github/workflows/release.yml` (generated; read to see the
+  hooks land), `scripts/check-release-pipeline.sh`, `scripts/release-publish-guard.sh` (the shape to
+  copy: usage, rows, summary line), `.github/workflows/publish-crates.yml`, `RELEASING.md`, DEC-111.
+- **External APIs:** GitHub REST, read-only, with the job's `GITHUB_TOKEN`: compare
+  (`/repos/{o}/{r}/compare/{base}...{head}`), workflow runs (`/actions/workflows/{file}/runs`), attempt
+  jobs (`/actions/runs/{id}/attempts/{n}/jobs`). Docs: https://docs.github.com/en/rest/actions/workflow-runs
+  and https://docs.github.com/en/rest/commits/commits#compare-two-commits.
+- **Fixture:** `tests/fixtures/avif/photo_128.avif` (committed, 128×128).
 
 ## Outputs
 
-- **Files created:** `path/to/new.ext` — purpose
-- **Files modified:** `path/to/existing.ext` — what changes
-- **New exports:** <names and signatures>
-- **Database changes:** <migrations>
+- **Files created:** `scripts/release-gate.sh`, `scripts/release-smoke.sh`, `scripts/png-check.py`,
+  `.github/workflows/release-gate.yml`, `.github/workflows/release-smoke.yml`.
+- **Files modified:** `dist-workspace.toml` (two hook keys, two permission entries, one comment),
+  `.github/workflows/release.yml` (regenerated, never hand-edited), `scripts/check-release-pipeline.sh`
+  (C3, C8, C9, header), `.github/workflows/publish-crates.yml` (three self-test steps, five paths),
+  `.github/workflows/ci.yml`, `pages.yml`, `scheduled-audit.yml` (action bumps), `RELEASING.md`,
+  `decisions/DEC-111-…md` (amendment).
+- **New exports:** none. No Rust changes, no `OUTPUT_EPOCH` question (no output byte can move).
 
 ## Acceptance Criteria
 
-Testable outcomes. Cover happy path, error cases, edge cases.
+Each names its surface.
 
-- [ ] Criterion 1 (testable)
-- [ ] Criterion 2 (testable)
+- [ ] **AC-1 (gate script, pass):** on a tag push, `scripts/release-gate.sh` exits 0 and prints
+      `GATE PASSED` when the commit's compare status is `behind` or `identical` and the newest `main` push
+      run of `ci.yml` completed `success` with every job in its latest attempt `success`. (G1, G2, G14)
+- [ ] **AC-2 (gate script, not on main):** `ahead`, `diverged` or an unreadable compare is refused, exit 1,
+      with `is not an ancestor of main (compare status: …)` or `could not compare`. (G12a, G12b, G18)
+- [ ] **AC-3 (gate script, CI not green):** no run, a run not `completed`, a run concluded other than
+      `success`, zero jobs, a job count that does not match, or any job not `success` is refused, exit 1.
+      The in-progress line says `Wait for it to finish, then use Re-run failed jobs`. (G3, G4, G6–G10, G15–G17)
+- [ ] **AC-4 (gate script, docs-only):** a run concluded `success` whose only non-success jobs are
+      `skipped` is refused with `is a docs-only commit`, each skipped job's name, and `Tag the release
+      commit itself, the last commit whose ci.yml ran every job, not a later docs-only commit.` (G5)
+- [ ] **AC-5 (gate script, which run and attempt):** only `event=push`, `head_branch=main` runs for the
+      exact SHA count; the highest `run_number` is used; the jobs read are those of the run's
+      `run_attempt`. (G11, G16a, G16b, G14, G15)
+- [ ] **AC-6 (gate script, both refusals):** a commit that is off `main` and has no run prints both
+      refusals and `GATE: 2 refusal(s)`. (G13)
+- [ ] **AC-7 (gate script, inputs and events):** a SHA that is not 40-hex, a repository that is not
+      `owner/name`, a branch push, any event other than a tag push or a pull request, and a
+      `pull_request` whose ref is not `refs/pull/*` are refused, exit 1. A pull request exits 0 after
+      both token reads succeed, prints `GATE: pull request, nothing decided.` and never `GATE PASSED`;
+      a failed read on a pull request exits 1. (G19–G24)
+- [ ] **AC-8 (gate script, self-test):** `scripts/release-gate.sh --self-test` runs G1–G24 on fixture
+      JSON with no network and exits 0. Its summary is `N rows, 0 failed`.
+- [ ] **AC-9 (smoke script, pass):** with the target's archive and the manifest,
+      `scripts/release-smoke.sh` exits 0 and prints `SMOKE OK: <target>, <archive>, crustyimg <version>`
+      for a `.tar.xz` with a prefix folder and for a `.zip` at the root. (S1, S2, S5)
+- [ ] **AC-10 (smoke script, version):** the expected version is the tag without `v` on a tag push and
+      `Cargo.toml`'s on a pull request; a mismatch prints `--version printed '…', expected 'crustyimg …'`,
+      exit 1; any other event is refused. (S3, S4, S13a, S13b)
+- [ ] **AC-11 (smoke script, archive lookup):** the archive is the manifest's one `executable-zip` for the
+      target. Zero, two, a missing file, an installer and a binary missing from the archive each fail,
+      exit 1. A sibling's archive is never used. (S9, S10a–d, S12)
+- [ ] **AC-12 (smoke script, convert and decode):** a non-zero convert, an output that is not a PNG, and a
+      PNG of the wrong size each fail, exit 1. (S6, S7, S8)
+- [ ] **AC-13 (smoke script, tools):** no Python 3.8+ on `PATH`, no `jq`, and a missing fixture each fail
+      loudly, exit 1, never skipped. (S11, S14, S15)
+- [ ] **AC-14 (smoke script, self-test):** `scripts/release-smoke.sh --self-test` runs S1–S15 with stand-in
+      binaries and exits 0 (Unix only).
+- [ ] **AC-15 (PNG checker):** `scripts/png-check.py <file> <w> <h>` exits 0 on a whole PNG of that size,
+      1 on each defect P3–P9 with its message, and 2 on usage; `--self-test` runs P1–P9 and exits 0.
+- [ ] **AC-16 (`check-release-pipeline.sh`, C3):** C3 expects both new jobs and the four changed `needs`
+      lists, and is red when the hooks are removed (NC-pipe).
+- [ ] **AC-17 (`check-release-pipeline.sh`, C8):** C8 is red when `host.if` lacks either new job's clause
+      (NC-C8, with C1–C7 `ok`), or when either caller job's `uses` or `permissions` differ.
+- [ ] **AC-18 (`check-release-pipeline.sh`, C9):** C9 is red for each of NC-C9a–g.
+- [ ] **AC-19 (generated `release.yml` and `dist-workspace.toml`):** `release.yml` is exactly
+      `dist generate --mode=ci`'s output from the new `dist-workspace.toml` (C1), and
+      `scripts/check-release-pipeline.sh` prints `9 checks, 0 failed`.
+- [ ] **AC-20 (CI):** the `publish-crates.yml` dry-run job runs the three self-tests, and its
+      `pull_request.paths` lists the five new files; C7 stays `ok`.
+- [ ] **AC-21 (CI, Node 20):** no workflow uses `actions/checkout@v4`, `actions/setup-python@v5`,
+      `actions/deploy-pages@v4` or `actions/upload-pages-artifact@v3`; the PR's `ci.yml` and `pages.yml`
+      runs show no Node-20 deprecation annotation. `ci.yml:209–243` are unchanged.
+- [ ] **AC-22 (runner-only, scratch upload PR):** on a scratch PR stacked on the feature branch with
+      `pr-run-mode = "upload"`, the gate job prints the two token-check lines and
+      `GATE: pull request, nothing decided.`, and all four smoke legs print `SMOKE OK` on `macos-15`,
+      `macos-15-intel`, `ubuntu-22.04` and `windows-2022`. Verify drives it.
+- [ ] **AC-23 (runner-only, branch tag):** the branch-tag checklist below ends with the gate refused
+      (both lines), `host` and every publish job skipped, and no Release. The maintainer drives it before
+      merge.
+- [ ] **AC-24 (docs):** RELEASING.md, DEC-111 and the check script's header carry the text below.
 
 ## Failing Tests
 
-Written during **design**, BEFORE build. The implementer's job in
-**build** is to make these pass.
+Design does not commit tests to `main` (AGENTS §13: design commits only the spec). The build writes these
+first. **Why each is RED on `main` today (driven):** `scripts/release-gate.sh --self-test` and
+`scripts/release-smoke.sh --self-test` exit 127 (no such file), `python3 scripts/png-check.py --self-test`
+exits 2 (no such file), and the new `check-release-pipeline.sh` against `main`'s pipeline prints
+`9 checks, 3 failed` (C3, C8, C9).
 
-- **`path/to/test.file`**
-  - `"test description 1"` — asserts: ...
+- **`scripts/release-gate.sh --self-test`.** Fixtures are trimmed copies of the real API answers named
+  in each row (2026-12-19), edited only where a row says so, and written by the self-test, not the gate.
+  **Driven RED first:** against a gate that prints `GATE PASSED` and returns 0, all 25 rows of the
+  prototype were red: refusal rows on exit and message, and pass rows on their missing lines.
+  - `G1-all-success`: v0.8.2's shape, 13 jobs → exit 0, `on main: … (compare status: behind)`, `all 13 ci.yml jobs succeeded in run 41251294850 attempt 1`, `GATE PASSED`.
+  - `G2-identical-passes`: compare `identical` → exit 0 (GM6, which drops `identical`, turns it red).
+  - `G3-run-failure`: run 47245572013 `failure` → `concluded failure, not success`.
+  - `G4-one-job-failure`: run `success`, one job `failure` → `failure: ddphotos page parity (native vs wasm)`.
+  - `G5-skipped-only`: the docs-only message (GM3, which counts `skipped` as success, turns only this row red).
+  - `G6-skipped-and-failure`: `not every ci.yml job`, `failure: lean`.
+  - `G7-zero-jobs`: run `success`, 0 jobs → `has no jobs, so nothing was tested` (GM4).
+  - `G8-cancelled`: run 48223905581 → `concluded cancelled, not success`.
+  - `G9-in-progress`: `in_progress` → `Wait for it to finish, then use Re-run failed jobs`.
+  - `G10-no-run`: `no ci.yml push run on main for <sha>`.
+  - `G11-other-runs-ignored`: three runs, each failing one filter clause → `no ci.yml push run on main`.
+  - `G12-compare-ahead`, `G12-compare-diverged`: `is not an ancestor of main (compare status: …)` (GM5 admits `ahead`: G12a and G13 red).
+  - `G13-both-refusals`: `is not an ancestor`, `no ci.yml push run`, `GATE: 2 refusal(s)`.
+  - `G14-latest-attempt-read`: run at attempt 3, attempt 1 has a `cancelled` job, attempt 3 all green → exit 0 (GM1 reads attempt 1: red).
+  - `G15-attempt-1-cancelled-job`: the same run at attempt 1 → `cancelled: build (aarch64)`.
+  - `G16-newest-run-newest-first`, `G16-newest-run-newest-last`: run 11 (`failure`) beats run 10 (`success`) → `ci.yml run 11 … concluded failure` (GM2, `.[0]`, reds newest-last).
+  - `G17-job-count-mismatch`: `total_count` 101, one listed → `reports 101 jobs but lists 1`.
+  - `G18-api-unreadable`: no answers → `could not compare` and `could not list ci.yml runs`.
+  - `G19-short-sha`: `5a912302` → `is not a full 40-character SHA`.
+  - `G20-pull-request`: exit 0, `NOT A TAG PUSH`, both token-check lines, and no `GATE PASSED` (GM7, which drops the PR end line, turns it red).
+  - `G20b-pr-token-cannot-read`: exit 1, `cannot read the compare API`, `needs actions: read`.
+  - `G21-pr-with-tag-ref`, `G22-branch-push`, `G23-dispatch`: exit 1 with their lines.
+  - `G24-bad-repository` (new at build): `is not owner/name`.
+  - The summary: `N rows, 0 failed`; any row failing prints the row's output indented.
+- **`scripts/release-smoke.sh --self-test`.** Stand-in binaries are `/bin/sh` scripts packed with Python;
+  the PNGs come from `png-check.py`'s own `make_png`. **Driven RED first:** an always-OK smoke turned 16
+  of 17 rows red (S5 wants only `SMOKE OK`). The glob mutant SM1 (first `*.tar.xz`/`*.zip` in the folder)
+  turned S9 red (`SMOKE OK … crustyimg-aarch64-apple-darwin.tar.xz` for the linux target) and S10c.
+  SM2 (no PNG check) turned S1, S6 and S7 red.
+  - `S1-tarball-ok`, `S2-zip-ok`, `S3-wrong-version`, `S4-pr-uses-cargo-toml`, `S5-pr-ok`,
+    `S6-output-not-png`, `S7-output-wrong-size`, `S8-convert-fails`, `S9-sibling-not-used`,
+    `S10a-target-not-in-plan`, `S10b-two-archives`, `S10c-archive-absent`, `S10d-installer-ignored`,
+    `S11-no-python`, `S12-binary-missing`, `S13a-branch-push`, `S13b-dispatch` (driven, 17/17 green);
+    `S14-fixture-missing` and `S15-no-jq` (new at build).
+- **`python3 scripts/png-check.py --self-test`:** `P1-valid`, `P2-rgba`, `P3-not-png`, `P4-bad-crc`,
+  `P5-wrong-size`, `P6-truncated`, `P7-trailing`, `P8-short-idat` (127 rows under a 128-row IHDR:
+  `IDAT inflates to 48895 bytes, expected 49280`), `P9-empty`. Driven: 9/9 green; each of five mutants
+  (no signature, CRC, size, trailing-bytes or inflate-length check) turned exactly its row red.
+- **`scripts/check-release-pipeline.sh`:** the C3/C8/C9 output on `main` above, then `9 checks, 0 failed`
+  on the build's tree.
+
+### Negative controls: one per condition, and who drives each
+
+- **Build, locally, on a scratch copy (never the file under test; trap 14):**
+  - GM1–GM7 on the gate (attempt 1 hard-coded; `.[0]`; skipped counted as success; zero-job check off;
+    `ahead` admitted; `identical` dropped; PR end line dropped). Each red set must match the rows named
+    above, read off one full self-test run, with `cmp` showing the copy differs;
+  - SM1 and SM2 on the smoke; the five PNG mutants;
+  - NC-pipe, NC-C8 (both forms) and NC-C9a–g on `check-release-pipeline.sh`.
+- **Verify** re-drives NC-pipe, NC-C8 (stand-in form) and three of NC-C9 of its choosing, plus GM1, GM3
+  and SM1, on its own scratch copies. It drives **NC-B2c**, the scratch upload PR (below).
+- **The maintainer** drives the branch tag (NC-B1, end to end). Nobody in design or build pushes a tag.
+- The frame's NC-B1a–c are now rows G12/G13, G4/G5 and G7/G8/G10. NC-B2a and NC-B2b are S3 and S6/S7,
+  plus the real-archive runs above.
+
+### The proof plan, for verify
+
+- **The scratch upload PR (verify drives; closed, never merged):** a branch cut from the **feature
+  branch** with `pr-run-mode = "upload"` added under `[dist]` and `release.yml` regenerated. A PR against
+  a base without the guard cannot go red. **It proves:** all four builds produce their archives; the gate
+  job starts with `actions: read` and both token reads succeed (`token check: … readable` twice); each
+  smoke leg finds its own archive by name, unpacks it on its own OS and arch (`windows-2022` with
+  `.zip`, `crustyimg.exe` and `shell: bash` included), prints `version ok: crustyimg <Cargo.toml version>`,
+  converts and decodes. C2 goes red there (`pr_run_mode is upload, expected plan`), as expected for that
+  PR only. **It cannot prove** that `host` is stopped (`host` never runs on a PR), or the tag-push
+  branch of either script.
+- **The branch-tag checklist (ruling 3), final form, maintainer-driven, before merge:**
+  1. `git fetch origin && git switch -c gate-check origin/feat/spec-172-<slug>` (the feature branch, with
+     the new `release.yml`).
+  2. Set the version: `sed -i '' 's/^version = ".*"/version = "0.0.0-gate.1"/' Cargo.toml && cargo update -p crustyimg --offline`
+     (on Linux, `sed -i` without `''`). Driven on a scratch copy of `main`: `Downgrading crustyimg v0.8.2 … -> v0.0.0-gate.1`,
+     a one-line change in each file, and `dist plan --tag=v0.0.0-gate.1` exits 0, so `plan` passes and the
+     control reaches the gate. Check: `grep -m1 '^version' Cargo.toml` prints
+     `version = "0.0.0-gate.1"`, and `git diff --stat` shows only `Cargo.toml` and `Cargo.lock`.
+  3. `git commit -s -am "test: throwaway commit for the release gate's branch-tag control"`. **Do not push
+     the branch.** A tag push sends the commit with it.
+  4. `git tag -a v0.0.0-gate.1 -m "release gate control"` then `git push origin v0.0.0-gate.1`.
+  5. In Actions → Release, the run for `v0.0.0-gate.1`. **Expected:**
+     - `plan` succeeds. The four `build-local-artifacts` jobs run (they don't wait on the gate);
+     - `custom-release-gate / gate` **fails**. Its `Gate self-test` step is green. Its last step prints
+       `release gate: v0.0.0-gate.1 -> <full sha> in jysf/crustyimg`,
+       `GATE REFUSED: <sha> is not an ancestor of main (compare status: ahead). Tag a commit on main.`,
+       `GATE REFUSED: no ci.yml push run on main for <sha>. …` and `GATE: 2 refusal(s); nothing is published.`
+       The status may read `diverged` instead of `ahead` if `main` moved after the branch was cut; both
+       refuse;
+     - `build-global-artifacts`, `custom-release-smoke`, `host`, `publish-homebrew-formula`,
+       `custom-publish-crates`, `custom-publish-npm` and `announce` show **skipped**;
+     - `gh release view v0.0.0-gate.1` prints `release not found`.
+     Any other result is a FAIL. Stop and report it with the run URL.
+  6. Clean-up: `gh release delete v0.0.0-gate.1 --yes --cleanup-tag` **only if a Release exists**, which
+     is itself a FAIL. Then `git push origin :refs/tags/v0.0.0-gate.1`, `git tag -d v0.0.0-gate.1`,
+     `git switch -` and `git branch -D gate-check`. The throwaway commit never reaches the feature branch,
+     because it was never pushed as a branch. GitHub keeps the dangling commit until garbage collection.
+  7. Paste the gate step's log lines and the skipped list into the verify readout.
+
+### Text for the build to write
+
+- **DEC-111 amendment** (the build edits the DEC; `affected_scope` gains, as a block list,
+  `scripts/release-gate.sh`, `scripts/release-smoke.sh`, `scripts/png-check.py`,
+  `.github/workflows/release-gate.yml` and `.github/workflows/release-smoke.yml`):
+  - Rule 1 becomes: "**Order.** `plan` → the release gate (`custom-release-gate`) beside the four
+    `build-local-artifacts` → `build-global-artifacts` and the archive smoke (`custom-release-smoke`, one
+    leg per target) → `host` (creates the GitHub Release) → in parallel `publish-homebrew-formula`,
+    `custom-publish-crates`, `custom-publish-npm` → `announce`. A failed build, a refused gate or a
+    failed smoke means `host` never runs, so **nothing** publishes."
+  - New rule 5: "**A tag publishes only a verified commit, and only archives that ran.** The gate
+    (`scripts/release-gate.sh`, cargo-dist's `local-artifacts-jobs` hook) refuses unless the tagged
+    commit is `main`'s tip or behind it, and the newest `ci.yml` push run on `main` for that commit
+    completed `success` with at least one job and every job of its latest attempt `success`. A skipped
+    job is not a success, so a later docs-only commit cannot be tagged: tag the release commit itself.
+    The gate never waits; a run still in progress is a refusal, cleared by *Re-run failed jobs*. The
+    smoke (`scripts/release-smoke.sh`, the `global-artifacts-jobs` hook) unpacks each of the four
+    archives on a runner of its own OS and arch, compares `--version` with the tag exactly, and converts
+    an AVIF fixture to a PNG that `scripts/png-check.py` decodes. `host` treats a skipped job as passing,
+    so neither workflow may hold an `if:` or `continue-on-error`."
+  - "The rule has four parts" becomes "five parts". Context gains one paragraph: E12 of the 2026-12-12
+    review found that a tag published whatever commit it named, with or without CI, and archives no job
+    had run; `plan-jobs` cannot stop `host`, so the gate sits in `local-artifacts-jobs` (SPEC-172).
+  - Validation gains: "`check-release-pipeline.sh` C8 and C9, and the three self-tests, stay green; the
+    branch-tag control (`v0.0.0-gate.1` on a branch commit) is refused with nothing published."
+  - Consequences, Negative, gains: "A release now needs the release commit's `ci.yml` run to have
+    finished green before the tag is pushed, about 12 minutes after the push to `main`."
+  - No new DEC: the gate and the smoke are part of the publish order and its guards, which is what
+    DEC-111 decides.
+- **RELEASING.md:**
+  - line 33, "If any build fails, nothing publishes." becomes: "If any build fails, the release gate
+    refuses the tag, or an archive fails its smoke test, nothing publishes."
+  - step 4, after the code block: "CI enforces this too: the Release run's `custom-release-gate` job
+    refuses a tag whose commit is not on `main`, or whose `ci.yml` run on `main` did not pass every
+    job. Run the suite here anyway; it fails sooner."
+  - step 7, before "This single push": "Push the tag only after the release commit's `ci.yml` run on
+    `main` has finished green. The release commit changes `Cargo.toml`, so every job runs. Tag the
+    release commit itself, not a later docs-only commit: `ci.yml` skips jobs on a docs-only commit,
+    and the gate refuses it." The order sentence becomes: "This single push fires all four channels, in
+    this order: the release gate and the builds (four targets) → the archive smoke test (each archive
+    unpacked and run on its own OS and arch) → `host` creates the **GitHub Release** → **Homebrew**,
+    **crates.io** and **npm** in parallel → `announce`."
+  - step 8, a new paragraph after "If one publish job fails": "**If `custom-release-gate` fails**,
+    nothing was published. Read its `GATE REFUSED` lines. If the commit's `ci.yml` run was still
+    running, wait for it to finish, then click **Re-run failed jobs**; the builds that passed are kept.
+    If the commit is not on `main`, or its run failed or skipped jobs, delete the tag
+    (`git push origin :refs/tags/vX.Y.Z`) and tag the right commit. **If `custom-release-smoke` fails**,
+    nothing was published either: a `SMOKE FAIL` line means that target's archive does not run, so fix
+    it and cut a new version. Re-run only if the log shows a runner fault, not a `SMOKE FAIL` line."
+  - line 165's checklist item becomes: "four `build-local-artifacts` jobs green (Apple Silicon on
+    `macos-15`) and `custom-release-gate` green, then four `custom-release-smoke` legs green, then `host`, …"
+- **`check-release-pipeline.sh` header:** the four lines and the sentence given above.
+- Sweep (AGENTS §15): `grep -rn -E 'If any build fails|nothing publishes|build-local-artifacts\` jobs green|builds \(four targets\)'`
+  over `*.md`, `*.sh` and `*.yml` outside `projects/`, `docs/reviews/` and `.claude/` finds only RELEASING.md
+  lines 33, 134 and 165, all covered above. DEC-111 rule 1 is the fourth place.
 
 ## Implementation Context
 
@@ -453,39 +1008,80 @@ into the spec since there is no separate receiving agent.*
 
 ### Decisions that apply
 
-- `DEC-NNN` — <one-line summary of why this matters here>
-- `DEC-MMM` — <one-line summary>
+- `DEC-111` — the publish order and its guards; amended here (rule 1, new rule 5). `release.yml` stays
+  generated.
+- `DEC-040` — cargo-dist 0.32.0; hooks and `github-custom-job-permissions` are its supported surface. No
+  change; `check-release-pipeline.sh` exits 2 on another dist version.
+- `DEC-052` — the archives build default features only. The smoke runs that archive, so it proves the
+  decision and does not change it. No `features` key may appear in `dist-workspace.toml`.
+- `DEC-015` — the CLI's exit codes. Not these scripts, which use 0/1/2 like `release-publish-guard.sh`.
 
 ### Constraints that apply
 
-These constraints apply to the paths touched by this task (see
-`/guidance/constraints.yaml` for full text):
-
-- `constraint-id-1` — <one-line summary>
-- `constraint-id-2` — <one-line summary>
+- `test-before-implementation` — the three self-tests and the new checks are written and seen RED first.
+- `one-spec-per-pr` — the action bumps ride in this PR by the plan's §8, not a second PR.
+- Never hand-edit `release.yml` (C1). Regenerate with `dist generate --mode=ci`.
 
 ### Overlap with other open work
 
-Design writes this map from the other work's actual file lists, never from their specs or from
-memory: `gh pr list --state open --json number,title,files` and `git branch -r` (diff each pushed
-feature branch against `main`). Record the date and time it was taken. Open PRs keep changing, so
-the build re-runs both commands at its Step 0 and records any file the map missed.
-
-- `PR #NNN` (`<branch>`) — touches `<file>` that this spec also touches; <how they meet>
-- (or: none, as of <date time>)
+Taken **2026-12-19 10:10 PST** from `gh pr list --state open --json number,title,files` and
+`git branch -r`, with each unmerged branch diffed from its merge base against this spec's file list:
+- `PR #293` (`docs/spec-172-frame-prompt`) touches only the two SPEC-172 prompt files: no overlap.
+- `origin/feat/spec-171-cache-identity`, `origin/verify/spec-171-nc4-scratch` and `pr/289` touch
+  `ci.yml` and `RELEASING.md`. SPEC-171 shipped by squash (#289, 4bd5e4d8), so these are stale, with no
+  open PR. `ci.yml`'s live overlap is SPEC-171's `check` job (lines 207–243): the bump changes only
+  `@v4` on line 208.
+- `origin/ci/spec-169-slim-wasm-gate` touches `ci.yml`. SPEC-169 shipped; stale, no open PR.
+- The other 15 unmerged remote branches touch none of this spec's files.
+The build re-runs both commands at its Step 0 and records anything this map missed.
 
 ### Prior related work
 
-- `SPEC-YYY` (shipped) — <one-line summary, if relevant>
-- `PR #NNN` — <link, if relevant>
+- `SPEC-144` (shipped) — moved crates.io and npm behind `host`; wrote `release-publish-guard.sh` and
+  `check-release-pipeline.sh` C1–C7, whose shape these scripts copy.
+- `SPEC-171` (shipped, #289) — the last `ci.yml` change (the output epoch).
+- `docs/reviews/2026-12-13-revised-plan.md` §2 rows B1 and B2; reconciliation E12.
 
 ### Out of scope (for this spec specifically)
 
-See `## Frame` → "Out of scope (for this spec specifically)" above; design copies it here.
+See `## Frame` → "Out of scope (for this spec specifically)" above; it holds unchanged. Also out: the SVG
+convert in the smoke, the archives' `.sha256` check, a `macos-26-intel` leg, `checkout@v7` and
+`setup-python@v7`.
+
+### Every file the build touches
+
+- `scripts/release-gate.sh` (new, with `--self-test`)
+- `scripts/release-smoke.sh` (new, with `--self-test`)
+- `scripts/png-check.py` (new, with `--self-test`)
+- `.github/workflows/release-gate.yml` (new)
+- `.github/workflows/release-smoke.yml` (new)
+- `dist-workspace.toml`
+- `.github/workflows/release.yml` (regenerated only)
+- `scripts/check-release-pipeline.sh`
+- `.github/workflows/publish-crates.yml`
+- `.github/workflows/ci.yml`, `.github/workflows/pages.yml`, `.github/workflows/scheduled-audit.yml`
+- `RELEASING.md`
+- `decisions/DEC-111-a-tag-push-is-the-one-decision-to-publish-registries-publish-after-the-binaries.md`
+- this spec (`## Build Completion`)
 
 ## Notes for the Implementer
 
-Gotchas, style preferences, reuse opportunities.
+- **Never call a function that can `fail`/`exit` inside `$(…)`.** The message is captured and lost
+  (driven in the smoke prototype: S11 and S13b printed nothing). Set a global instead.
+- **Fixture paths in the gate's self-test** are the API path with `/ ? & =` turned into `_`, plus
+  `.json`. The fixture variable is assigned only inside the self-test, in a subshell per row.
+- **The smoke's work folder is `smoke-work/` under the repo root,** removed and re-created at the start,
+  not `mktemp -d` (Windows; see the smoke section). The self-test may keep `mktemp -d`; it runs only on
+  Unix.
+- **Run every mutant on a scratch copy and `cmp` it against the original first** (AGENTS §15, trap 14).
+  A red set is read off one full run of every harness, not predicted.
+- The prototypes the design drove (`release-gate.sh`, `release-smoke.sh`, `png-check.py`, the two
+  workflows and the C3/C8/C9 patch) are described above in full. They are not committed. Write the
+  scripts from this text and the shape of `release-publish-guard.sh`.
+- `shellcheck` both new scripts. `ruby -ryaml` must parse both workflows: C9 reads them that way.
+- The macOS-only results: everything driven above that ran `dist` or a binary. The Linux and Windows
+  behaviour of the smoke (Python on `PATH` after `setup-python`, the zip layout, relative paths under Git
+  Bash, `jq` on `windows-2022`) is read, not driven, and the scratch upload PR is its proof.
 
 ---
 

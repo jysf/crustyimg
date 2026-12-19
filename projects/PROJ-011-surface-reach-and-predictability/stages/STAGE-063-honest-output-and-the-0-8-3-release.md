@@ -315,6 +315,7 @@ when SPEC-154 is framed. A frame may re-size, split or merge them.
   0.8.2 tree exits 255. The plan's B4 row sets `Cargo.toml` to 0.9.0 while §1 tags `v0.9.0-rc.1` first, so B4 must
   bump to `0.9.0-rc.1` and 0.9.0 needs a second bump after rc.1. A note for B4's and B5's frames, not a spec of its
   own unless they make it one.
+  **Accepted by the maintainer 2026-12-19 (SPEC-172's Q-M5):** B4 bumps `Cargo.toml` to `0.9.0-rc.1`, and 0.9.0 gets a second bump after rc.1.
 
 - [ ] (not yet written) — [S] **A `ci.yml` test leg for x86_64-apple-darwin.** Filed by the SPEC-172 frame
   (2026-12-19, its Q6). The target is built on `macos-15-intel` and, after SPEC-172, smoke-run there, but the test
