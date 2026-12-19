@@ -776,3 +776,12 @@ ideas:
     likely_home: "templates / cycle prompts"
     gate: null
     notes: "The guard compares a PR against its base. A scratch PR into a base without the guard (or at its pre-guard value) cannot go red: SPEC-171's printed `0 -> 1: ok` against `main`. Target the feature branch instead (CI's `pull_request` trigger has no branch filter), or prove it after merge. A red step that ends a leg also means no same-leg test result; prove the companion test locally. Proposed for the verify-prompt template, not yet applied."
+
+  - id: dependabot-for-github-actions
+    title: "Dependabot version updates for GitHub Actions only"
+    status: idea
+    source: "2026-12-19 SPEC-172 frame (reconciliation E12 item 5)"
+    home: null
+    likely_home: "STAGE-063 Sprint 2 or PROJ-013"
+    gate: null
+    notes: "Not in the approved B1/B2 rows. One .github/dependabot.yml, but every bot PR would fail the DCO sign-off check (dco.yml has no bot exemption; read, not driven), so it needs a DCO exemption or a maintainer re-sign per PR first. The Node-20 sweep SPEC-172 does by hand is what it would automate."
