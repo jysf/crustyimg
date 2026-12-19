@@ -28,4 +28,6 @@ Cycle prompts live in `prompts/SPEC-171-<cycle>.md`.
   items; the note prints only on drift (new test red then green, its mutant red alone); default 1474, lean 1408.
   Scratch PR #291 on the feature branch failed the epoch step on CI (run 50427629142, job 155593092553). CI green
   at 1ad2666d (run 50428967084). Orchestrator read the diff and CI; no re-verify. $1.99.
-- [ ] **ship** — `prompts/SPEC-171-ship.md` (written 2026-12-18; Sonnet; runs after PR #289 merges)
+- [x] **merge** (2026-12-19, maintainer) — PR #289 as 4bd5e4d8, head cc42d7d5 (main merged into 1ad2666d).
+- [x] **ship** — `prompts/SPEC-171-ship.md` (2026-12-18, Sonnet 5.5; merge 4bd5e4d8, PR #289, merged 2026-12-19). Reflected, archived;
+  negative-control rows added, one idea filed (`scratch-pr-base-must-carry-the-guard`). Total cost $31.10 (frame to ship).

@@ -283,7 +283,7 @@ when SPEC-154 is framed. A frame may re-size, split or merge them.
   break downstream exhaustive matches (the CHANGELOG says so); whether to add `#[non_exhaustive]` before 1.0 is a
   maintainer call.
 
-- [ ] **SPEC-171** (framed 2026-12-17; GO, S; four maintainer questions in its `## Frame`) — [S] **0.9.0 blocker 3:
+- [x] **SPEC-171** (merged 2026-12-19, PR #289) — [S] **0.9.0 blocker 3:
   the build cache's identity misses `svg` and has no output epoch.** From the 2026-12-12 external review (E02, E03;
   `docs/reviews/2026-12-13-revised-plan.md` §2). `feature_signature()` (`src/build/cache.rs`) lists `avif`, `heic`
   and `webp-lossy` but not `svg`, so a no-SVG binary exits 6 on a cold build and exit 0 once a default build has
@@ -301,7 +301,7 @@ when SPEC-154 is framed. A frame may re-size, split or merge them.
   covers `--locked` builds only, and the full dependency fingerprint stays rejected (reconciliation E02).
   Unscheduled: not a 0.9.0 blocker.
 
-**Count:** 8 shipped + 3 folded into SPEC-150 / 1 active (SPEC-171, in design) / **16 pending**. Re-derived 2026-12-17 from grep counts of the backlog checkboxes above `### Items carried`: 28 in total, 11 ticked, 17 open (SPEC-171 is one of the 17). Two items were added since 2026-11-28: SPEC-171 (2026-12-16), and the byte-guards item filed by its frame (2026-12-17).
+**Count:** 9 shipped + 3 folded into SPEC-150 / 0 active / **16 pending**. Re-derived 2026-12-19 from grep counts of the backlog checkboxes above `### Items carried`: 28 in total, 12 ticked, 16 open. Two items were added since 2026-11-28: SPEC-171 (2026-12-16), and the byte-guards item filed by its frame (2026-12-17).
 
 ### Items carried from STAGE-054 (full text, unchanged)
 

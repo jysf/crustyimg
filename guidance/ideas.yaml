@@ -767,3 +767,12 @@ ideas:
     likely_home: "PROJ-017 STAGE-060"
     gate: null
     notes: "Three mutants verify drove that no check catches: the justfile gate line moved after the copy in ddphotos-edit-install, or removed; and the CI step's --self-test line dropped. A wiring check (a test that reads the justfile recipe and ci.yml and asserts the order) would catch all three. Not a defect: the gate itself is correct and runs today."
+
+  - id: scratch-pr-base-must-carry-the-guard
+    title: "A scratch PR that proves a base-diff guard red must target a base that already has the guard"
+    status: proposed
+    source: "2026-12-17 SPEC-171 verify (PR #289, scratch PR #290)"
+    home: null
+    likely_home: "templates / cycle prompts"
+    gate: null
+    notes: "The guard compares a PR against its base. A scratch PR into a base without the guard (or at its pre-guard value) cannot go red: SPEC-171's printed `0 -> 1: ok` against `main`. Target the feature branch instead (CI's `pull_request` trigger has no branch filter), or prove it after merge. A red step that ends a leg also means no same-leg test result; prove the companion test locally. Proposed for the verify-prompt template, not yet applied."

@@ -7,7 +7,7 @@
 task:
   id: SPEC-171
   type: bug                        # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: S                    # S | M | L  (L means split it)
@@ -68,18 +68,51 @@ cost:
     - cycle: build
       agent: claude-sonnet-5-5
       interface: claude-code
-      tokens_total: 15768931
+      tokens_total: 16986260
       tokens_breakdown:
-        input: 176
-        output: 64371
-        cache_creation: 219848
-        cache_read: 15484536
-      estimated_usd: 6.44
-      note: "measured after the last code push (5551bedf) and before the final docs push, from the session JSONL, deduped by message.id (max output_tokens); 88 messages, no subagents; Sonnet $3/$15, cache_creation x1.25, cache_read x0.10; the last few turns after the measurement are not counted"
+        input: 186
+        output: 69070
+        cache_creation: 223089
+        cache_read: 16693915
+      estimated_usd: 6.88
+      note: "re-measured at ship over the whole session (was $6.44, taken before the last docs push); 93 messages, no subagents; deduped by message.id (max output_tokens); Sonnet $3/$15, cache_creation x1.25, cache_read x0.10"
+    - cycle: verify
+      agent: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 10815410
+      tokens_breakdown:
+        input: 144
+        output: 52894
+        cache_creation: 193608
+        cache_read: 10568764
+      estimated_usd: 7.82
+      note: "measured at ship over the whole session (the build-time figure of $7.22 was taken before its last turn); 68 messages, no subagents; deduped by message.id (max output_tokens); Opus $5/$25, cache_creation x1.25, cache_read x0.10"
+    - cycle: punchlist
+      agent: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 4914211
+      tokens_breakdown:
+        input: 114
+        output: 20157
+        cache_creation: 86985
+        cache_read: 4806955
+      estimated_usd: 2.07
+      note: "measured at ship over the whole session (reported $1.99); 54 messages, no subagents; deduped by message.id (max output_tokens); Sonnet $3/$15, cache_creation x1.25, cache_read x0.10"
+    - cycle: ship
+      agent: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 1129991
+      tokens_breakdown:
+        input: 28
+        output: 8763
+        cache_creation: 72958
+        cache_read: 1048242
+      estimated_usd: 0.72
+      note: "this session, measured after its push from the session JSONL; 14 messages, no subagents; deduped by message.id (max output_tokens); Sonnet $3/$15, cache_creation x1.25, cache_read x0.10"
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 50983172
+    estimated_usd: 31.10
+    session_count: 6
 ---
 
 # SPEC-171: The build cache's identity: svg and an output epoch
@@ -1021,6 +1054,15 @@ session ran it and quoted the result.
 - **NC13. `signature_of` skips the sort.** Red: FT-4, the first row. Not driven.
 - **NC14a. The CI script drops `--diff-filter=a`, so an added golden needs a raise.** Red: R5.
 - **NC14b. The CI script compares with `-ge` instead of `-gt`.** Red: R2.
+- **`corpus_digest` drops the file-name length prefix (added at ship).** Only FT-5 red, with the new
+  digest `c79f2247…`; FT-6 stays green (verify).
+- **The `--check` note's drift condition reverted to always print (added at ship).** Only
+  `check_prints_no_note_when_the_env_differs_but_nothing_drifted` red; 13 of 14 in `build_lock` pass
+  (punch list).
+- **NC4 on CI (added at ship).** Green against `main` (scratch PR #290, base epoch 0, printed
+  `0 -> 1: ok`); red against the feature branch (scratch PR #291, run 50427629142, job 155593092553).
+  A red step ends the leg before its Test step, so FT-5's green on the same commit was shown locally
+  (verify and punch list).
 
 ### Coverage map (shapes × reads)
 
@@ -1371,10 +1413,40 @@ Process-focused: how did the build go? What friction did the spec create?
 from the process-focused build reflection above.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Four things, three of them about asking CI for a result the base cannot give.
+   (a) **The scratch PR's base.** The design's Failing Tests "CI" block and the verify prompt both asked for a
+   scratch PR without naming a base that could fail. Verify's PR #290 targeted `main`, which had no epoch line;
+   the base read as 0 and the step printed `0 -> 1: ok`, so AC-8's red path stayed unproven until the punch
+   list stacked PR #291 on the feature branch (run 50427629142, job 155593092553). The design had already driven
+   the script's rows locally (R1-R8), so the one thing left to prove on CI was the wiring; a single line in the
+   design, "the base must already contain the guard, or the step cannot go red", would have caught it before
+   verify spent the run. (b) **"FT-5 green on the same leg"** was asked for, and can never hold when the step is
+   red: the epoch step sits at `ci.yml` line 218, before "Install stable toolchain" (245) and "Test" (271), so a
+   red step ends the leg first. Before a design asks one CI run for two results, it should check the step
+   order and whether the first result stops the second; here the companion result had to be shown locally.
+   (c) **The vacuous D1 seeding plan at frame** (seed the cache from a default build, then run the lean one)
+   was caught at design, because the lean leg lacks `avif` too and so its key differs anyway. It was caught
+   cheaply, in the next cycle and before any code, but the frame had called the plan driven; the frame's own
+   check should have been to confirm the seed's key differs from the key under test in the dimension being
+   tested. (d) **Cost.** $30.38 through the punch list (frame $6.27, design $7.34, build $6.88, verify $7.82,
+   punch list $2.07), against SPEC-169's $14.18 and SPEC-162's $11.24. Build and verify were each about a
+   quarter (23% and 26%); frame and design together were 45%. The money went where the spec's risk was: a
+   cache key has many ways to be wrong, and each of the eight mutants and the CI proof took a full build.
+   Verify's extra spend over the build's measured figure ($7.22 to $7.82) was its last turn.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer>
+   — Two proposals, neither applied. (1) The idea `scratch-pr-base-must-carry-the-guard` (filed in
+   `guidance/ideas.yaml`) for the verify-prompt and design templates: a scratch PR that proves a base-diff
+   guard red must target a base that already has the guard. I searched AGENTS.md, `guidance/` and the
+   decisions for "scratch" and "base-diff" and found nothing that covers it. (2) A line beside it: a CI step
+   that can end a leg makes same-leg results unavailable, so ask for them locally. Nothing in AGENTS §15-16
+   states it; AGENTS line 685 (a vacuous test shipped as green) is about a different failure. No HANDOFF file
+   exists in the repo root or `docs/`, so there was nothing to check there. DEC-058 and DEC-059 were
+   amended in place by the build, and no new decision is needed.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No new spec. The byte-guards item is already filed in STAGE-063. FT-6's pinned literal-digest row was
+   declined by ruling, and the evidence does not argue for reopening it: verify's mutant (`corpus_digest`
+   dropping the file-name length prefix) went red in FT-5 alone, with the new digest `c79f2247...`, so a
+   normalization change is caught by FT-5's recorded value and FT-6 only adds a second place to bless. The
+   next 0.9.0 blockers (B1+B2, B4) are the orchestrator's to schedule.
