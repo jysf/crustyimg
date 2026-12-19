@@ -42,7 +42,18 @@ value_link: "0.9.0 blockers B1 and B2: a tag publishes only a commit on main wit
 # See AGENTS.md §4 and docs/cost-tracking.md. interface: claude-code |
 # claude-ai | api | ollama | other.
 cost:
-  sessions: []
+  sessions:
+    - cycle: frame
+      agent: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 5974583
+      tokens_breakdown:
+        input: 104
+        output: 54767
+        cache_creation: 226566
+        cache_read: 5693146
+      estimated_usd: 5.04
+      note: "measured after the frame push from the session JSONL plus one web-fetch subagent, deduped by message.id (max output_tokens); 47 main messages (Opus) + 4 subagent messages (Haiku, priced $1/$5); Opus $5/$25, cache_creation x1.25, cache_read x0.10; excludes this cost commit's own turn"
   totals:
     tokens_total: 0
     estimated_usd: 0
