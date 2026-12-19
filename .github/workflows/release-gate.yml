@@ -1,6 +1,6 @@
 name: release-gate
 # Called by release.yml (custom-release-gate) on every tag push, beside the four builds,
-# and stops `host`, and through it every publish, when it refuses (DEC-111).
+# and stops `host`, and through it every publish, when it refuses.
 #
 # It refuses a tag whose commit is not on main, or whose newest ci.yml run on main did
 # not pass every job. On a pull request (only when pr-run-mode is "upload") it judges

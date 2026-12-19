@@ -335,6 +335,11 @@ else:
   mk_plan "crustyimg-installer.sh|installer|$MAC,$LINUX|" "$ARCH_NAME|executable-zip|$MAC|crustyimg"
   row S10d-installer-ignored 0 "+SMOKE OK: $MAC"
 
+  # dist plan also lists a checksum for the archive, with the same target: still one archive.
+  new_row "$MAC"; make_archive "$MAC" 0.8.2 ok
+  mk_plan "$ARCH_NAME.sha256|checksum|$MAC|" "$ARCH_NAME|executable-zip|$MAC|crustyimg"
+  row S16-checksum-ignored 0 "+SMOKE OK: $MAC, $ARCH_NAME, crustyimg 0.8.2"
+
   # A PATH of symlinks to every tool the script uses except one.
   local TOOLS="$T/tools-no-python" TOOLS_NOJQ="$T/tools-no-jq" tool
   mkdir -p "$TOOLS" "$TOOLS_NOJQ"

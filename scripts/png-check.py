@@ -129,6 +129,7 @@ def self_test():
         ("P8-short-idat", make_png(128, 128, rows=127), 128, 128,
          "IDAT inflates to 48895 bytes, expected 49280"),
         ("P9-empty", b"", 128, 128, "file is empty"),
+        ("P10-no-iend", good[:-12], 128, 128, "truncated: no IEND chunk"),
     ]
     failed = 0
     for rid, data, w, h, want in rows:

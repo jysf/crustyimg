@@ -394,8 +394,12 @@ for x in release-gate release-smoke; do
   else
     legs=$(q "$j" '[(.jobs // {})[].strategy.matrix.include // [] | .[] | "\(.target)=\(.runner)"] | sort | join(",")')
     [ "$legs" = "$want_legs" ] || bad C9 "$x.yml legs are [$legs], expected [$want_legs]"
-    n=$(q "$j" '[(.jobs // {})[].steps // [] | .[] | select((.run // "") | startswith("scripts/release-smoke.sh "))] | length')
+    # The run step must equal this exactly, as the gate's does: a suffix such as `|| true` would swallow a failure.
+    want_run='scripts/release-smoke.sh "${{ matrix.target }}" smoke-in smoke-in/plan.json'
+    n=$(q "$j" '[(.jobs // {})[].steps // [] | .[] | select((.run // "") | startswith("scripts/release-smoke.sh"))] | length')
     [ "$n" = "1" ] || bad C9 "$x.yml has $n steps that run scripts/release-smoke.sh, expected 1"
+    n=$(q "$j" '[(.jobs // {})[].steps // [] | .[] | select((.run // "") | gsub("^\\s+|\\s+$"; "") == $r)] | length' --arg r "$want_run")
+    [ "$n" = "1" ] || bad C9 "$x.yml has no step that runs exactly '$want_run'"
   fi
 done
 end C9 "gate and smoke workflows: workflow_call only, nothing can skip, four legs, the steps that decide"

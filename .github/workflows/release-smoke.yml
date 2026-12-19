@@ -2,7 +2,7 @@ name: release-smoke
 # Called by release.yml (custom-release-smoke) after the four builds and before `host`.
 # Each leg downloads ITS OWN target's archive, unpacks it on a runner of that OS and
 # arch, and runs it: `--version` must equal the version being released, and one convert
-# must write a PNG that scripts/png-check.py decodes (DEC-111).
+# must write a PNG that scripts/png-check.py decodes.
 #
 # A leg that cannot run its archive fails the job, and `host` never runs. These jobs
 # must never skip themselves, because `host` reads a skipped job as passing. So no job

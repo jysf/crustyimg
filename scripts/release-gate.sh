@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Refuse a release tag whose commit has not passed CI on main (DEC-111).
+# Refuse a release tag whose commit has not passed CI on main.
 #
 #   scripts/release-gate.sh
 #   scripts/release-gate.sh --self-test
@@ -333,7 +333,7 @@ self_test() {
        {name: "lean build (--no-default-features)", conclusion: "failure"},
        {name: "msrv (rust 1.90.0)", conclusion: "skipped"}]')"
   row G6-skipped-and-failure 1 "+not every ci.yml job on $SHA_OK succeeded (of 13):" \
-    "+failure: lean build" "-is a docs-only commit" "-GATE PASSED"
+    "+skipped: wasm round-trip tests (Node)" "+failure: lean build" "-is a docs-only commit" "-GATE PASSED"
 
   new_row; fx_compare "$SHA_OK" behind
   fx_runs "$SHA_OK" "[$(run_obj 48223905581 500 1 completed success "$SHA_OK")]"
@@ -427,6 +427,10 @@ self_test() {
 
   new_row; E_REFTYPE=branch; E_REF=refs/heads/main
   row G22-branch-push 1 "+a push to refs/heads/main is not a tag push" "-GATE PASSED"
+
+  # A tag-shaped ref on a branch push is not a tag push: both halves of the check count.
+  new_row; E_REFTYPE=branch; E_REF=refs/tags/v0.9.0
+  row G25-tag-ref-on-branch-push 1 "+a push to refs/tags/v0.9.0 is not a tag push" "-GATE PASSED"
 
   new_row; E_EVENT=workflow_dispatch; E_REFTYPE=branch; E_REF=refs/heads/main
   row G23-dispatch 1 "+event workflow_dispatch is not a tag push or a pull request" "-GATE PASSED"
