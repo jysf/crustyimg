@@ -844,6 +844,8 @@ Each AC names its surface. "Lean" means `--no-default-features`.
       push to `main` compares against `github.event.before`, and skips with a printed reason only
       when there is no previous commit to compare. → the script rows R1–R8 and one scratch PR
       (Failing Tests, "CI")
+      Proved red on CI: scratch PR #291 against the feature branch, run 50427629142, job
+      155593092553 (see Failing Tests, "CI").
 - [x] **AC-9 (`build`).** The lockfile's `[env]` records `output_epoch = 1`. A lockfile without
       it parses as epoch 0. → FT-9, FT-12
 - [x] **AC-10 (`build --check`, `build --frozen`).** When the committed `[env]` differs from the
@@ -984,6 +986,14 @@ behavioural red, the negative control that flips it.
      updates `OUTPUT_EPOCH_GOLDEN_DIGEST`, without raising the epoch. That is NC4.
      `build / test / clippy / fmt (ubuntu-latest)` must fail at `Output epoch moves with the
      goldens` with the R2 message, and FT-5 must be green on it. Quote the job log line.
+     **Proved (punch list):** scratch PR #291, based on `feat/spec-171-cache-identity` (whose epoch
+     is already 1, so the step read base 1, not 0), run 50427629142, job 155593092553. The step's
+     log: `error: recipe goldens changed, so OUTPUT_EPOCH in src/build/cache.rs must be above the
+     base's: it is 1 here and 1 at the base.` then `If the base raised it since this branch was cut,
+     merge the base first. Then set it to 2.` and `changed:
+     tests/fixtures/recipe_corpus/v1_resize_max.linux-x86_64.output`. FT-5's green was shown
+     locally on that commit, because a red step ends the leg before its Test step. The PR was
+     closed and its branch deleted.
 
 ### Negative controls (one per independent condition)
 
@@ -1337,6 +1347,23 @@ Process-focused: how did the build go? What friction did the spec create?
    — Run the whole default suite once right after the first compile, before the docs and the mutants, so the two surprises surface early. Touch every file of an exported mutant copy from the start: a fixture-only mutant (NC3) reused an earlier mutant's compiled library and printed unrelated reds until I did.
 
 ---
+
+- **Punch list (build, second pass):**
+  1. Corpus README: a new `.output` needs the digest only; any edit to an existing one, comments
+     included, also raises `OUTPUT_EPOCH`.
+  2. AGENTS.md: one sentence under "During build" pointing to "Output epoch".
+  3. `check-output-epoch.sh` message now gives both epochs, "must be above the base's", "merge the
+     base first" and `base + 1`; R2, R4, R8 and the Build Completion row quotes updated; R1–R8
+     re-driven under `/bin/sh` and `/bin/dash` with unchanged exit codes.
+  4. DEC-059 revisit bullet no longer says "a schema bump".
+  5. CHANGELOG now says first `--check` exits 7, an older crustyimg exits 2, the cache rebuilds
+     once (each driven against Homebrew 0.8.2).
+  6. `build --check` prints the tool-change note only when an output drifted. New test
+     `check_prints_no_note_when_the_env_differs_but_nothing_drifted`: red on the old code, green
+     after. Mutant (`if !d.changes.is_empty()` to `if true`, copy differed by 17 bytes): only that
+     test fails. Default 1474 and lean 1408 passed. `docs/cli-reference.md` reworded to match.
+  7. Scratch PR #291 proved the epoch step red on CI: job 155593092553, "it is 1 here and 1 at
+     the base."
 
 ## Reflection (Ship)
 
