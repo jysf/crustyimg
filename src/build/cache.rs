@@ -103,7 +103,7 @@ pub const OUTPUT_EPOCH: u32 = 1;
 /// It is part of every key too, so a golden change that records only the digest,
 /// and forgets the epoch, still invalidates every cache.
 pub const OUTPUT_EPOCH_GOLDEN_DIGEST: &str =
-    "9f39151a002a99f8ae27b608579ec5000e401915a8147c59219a89dd0cc11ec8";
+    "3a01323b392de0d05b0cc4d5a47d455c833d6cc35804b6c837417a0f34c0a762";
 
 /// The cache root, relative to the process working directory — the same
 /// convention the manifest's own paths follow (DEC-057).
