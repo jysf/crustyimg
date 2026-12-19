@@ -483,8 +483,9 @@ disk. A build refused before it starts (exit `2`) writes nothing under `--check`
 `--locked` are aliases (there is no network to lock out). A missing lockfile under these flags is drift,
 not an error.
 
-When the lockfile was written by a different crustyimg version, feature set or output epoch,
-`--check` says so in one line before the drift lines, and every output drifts: run `crustyimg build`
+When the lockfile was written by a different crustyimg version, feature set or output epoch and an
+output drifted, `--check` says so in one line before the drift lines (every output drifts when the
+tool's keys changed): run `crustyimg build`
 once and commit the refreshed lockfile. A crustyimg older than this release refuses a lockfile that
 has `output_epoch` (exit 2), so upgrade a CI's pinned crustyimg together with the lockfile.
 

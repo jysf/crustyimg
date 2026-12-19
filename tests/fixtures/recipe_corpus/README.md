@@ -57,8 +57,8 @@ and the test goes green. Pasting a target's file from a CI dump block ends at th
   `git diff --name-only origin/main -- 'tests/fixtures/recipe_corpus/*.output'`.
 - A changed existing golden raises `OUTPUT_EPOCH` and re-records the digest in the same PR. CI
   fails it otherwise (`scripts/check-output-epoch.sh`).
-- A new `.output` file, or new lines for a new recipe, is not a re-bless: it needs the new
-  digest only.
+- A new `.output` file needs the new digest only. Any edit to an existing one, comment lines
+  included, also raises `OUTPUT_EPOCH`.
 - The counts in `recipe_corpus_output.rs` are literals, not derived from the recipe list, so
   a recipe dropped from the list fails the test.
 

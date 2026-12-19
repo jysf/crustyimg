@@ -715,13 +715,13 @@ Script rows, driven in a scratch git repo (macOS `/bin/sh`):
 
 ```
 R1 nothing changed                 → "no existing recipe golden changed since <base>", exit 0
-R2 golden changed, no raise        → "error: recipe goldens changed but OUTPUT_EPOCH stayed at 1 (base 1); bump it in src/build/cache.rs", exit 1
+R2 golden changed, no raise        → "error: recipe goldens changed, so OUTPUT_EPOCH in src/build/cache.rs must be above the base's: it is 1 here and 1 at the base." then "       If the base raised it since this branch was cut, merge the base first. Then set it to 2.", exit 1
 R3 golden + raise 1→2              → "OUTPUT_EPOCH 1 -> 2: ok", exit 0
-R4 golden + epoch lowered 1→0      → "… stayed at 0 (base 1) …", exit 1
+R4 golden + epoch lowered 1→0      → "… it is 0 here and 1 at the base." … "Then set it to 2.", exit 1
 R5 new golden file only            → "no existing recipe golden changed", exit 0
 R6 golden + `= 1 + 1;` (unparsable) → "error: cannot read OUTPUT_EPOCH from src/build/cache.rs at HEAD (got '')", exit 1
 R7 base not a revision             → "fatal: bad revision 'deadbeef'" + "error: could not diff against deadbeef", exit 1
-R8 golden deleted, no raise        → "… stayed at 1 (base 1) …", exit 1
+R8 golden deleted, no raise        → "… it is 1 here and 1 at the base." … "Then set it to 2.", exit 1
 ```
 
 Linux `dash` was not run. Build runs R1–R8 with `dash` if it has one, or verify runs them on the CI
@@ -1307,7 +1307,7 @@ Build re-runs both commands at its Step 0 and records any file this map missed.
   - NC14a (script drops `--diff-filter=a`, 1927 to 1911 bytes): R5 exits 1 (should be 0). NC14b (`-gt` to `-ge`, same byte count, differs at char 1656): R2 and R8 exit 0 (should be 1).
 - **Bless path (trap 14), on a copy:** after the NC3 edit, FT-5 said `the golden corpus changed under OUTPUT_EPOCH 1: raise OUTPUT_EPOCH to 2 and set OUTPUT_EPOCH_GOLDEN_DIGEST to "97f4f76c881330c924b3f08491f6a83e4742d4399a6e87ec097e019f36c03d70" in src/build/cache.rs`. Applying both made `golden_corpus_matches_the_recorded_epoch ... ok`.
 - **`unexpected_cfgs`:** `cfg!(feature = "sv")` under `clippy -D warnings`: `error: unexpected `cfg` condition value: `sv`` ... `help: there is a expected value with a similar name: `"svg"``.
-- **Script rows R1 to R8, `/bin/sh` and `/bin/dash`:** identical output under both. R1 exit 0 "no existing recipe golden changed since <sha>"; R2 exit 1 "stayed at 1 (base 1)"; R3 exit 0 "OUTPUT_EPOCH 1 -> 2: ok"; R4 exit 1 "stayed at 0 (base 1)"; R5 exit 0; R6 exit 1 "cannot read OUTPUT_EPOCH ... (got '')"; R7 exit 1 "fatal: bad revision 'deadbeef'" then "could not diff against deadbeef"; R8 exit 1 "stayed at 1 (base 1)". `scripts/ci-code-paths.sh --self-test`: 89 rows, 0 failed.
+- **Script rows R1 to R8, `/bin/sh` and `/bin/dash`:** identical output under both. R1 exit 0 "no existing recipe golden changed since <sha>"; R2 exit 1 "it is 1 here and 1 at the base" (message reworded by the punch list; R1–R8 re-driven there); R3 exit 0 "OUTPUT_EPOCH 1 -> 2: ok"; R4 exit 1 "it is 0 here and 1 at the base"; R5 exit 0; R6 exit 1 "cannot read OUTPUT_EPOCH ... (got '')"; R7 exit 1 "fatal: bad revision 'deadbeef'" then "could not diff against deadbeef"; R8 exit 1 "it is 1 here and 1 at the base". `scripts/ci-code-paths.sh --self-test`: 89 rows, 0 failed.
 - **`--check` against a Homebrew 0.8.2 lockfile (release build, `--check` before any plain `build`):** exit 7. Output matches the spec's Call 4 text, with this build's key values:
   `note: the lockfile was written by a different crustyimg build (features avif → avif,svg, output epoch 0 → 1), so every output's key changed. If nothing else changed, run `crustyimg build` once and commit crustyimg.build.lock to refresh it.` then `drift: "dist/grayscale_photo_leica.png": inputs changed (key 43a3dc7c11e1 → cef920d18f7f)`, `error: check not satisfied`. `--frozen`: the same, exit 7, lockfile byte-identical. Reverse direction: Homebrew 0.8.2 `build --check` on the new lockfile exits 2, `unknown field `output_epoch``.
 - **CI (head 5551bedf, run 50205717751):**

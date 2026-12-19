@@ -616,6 +616,9 @@ build pulls in) runs `just wasm-check` and `just wasm-test` before the
 push, and its file list includes what they touch (`tests/wasm_roundtrip.rs`,
 `scripts/wasm-ci-check.sh`). SPEC-159's wasm leg found both after the push.
 
+A change that can move an output's bytes raises `OUTPUT_EPOCH` in
+`src/build/cache.rs` in the same PR; see "Output epoch" below.
+
 A build that reports a fact about the repo (a file is or isn't on `main`,
 a count, a line's history) or explains a mismatch with the spec shows the
 command that established it. Without one, it reports the mismatch as

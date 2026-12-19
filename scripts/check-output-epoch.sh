@@ -55,6 +55,7 @@ if [ "$head_epoch" -gt "$base_epoch" ]; then
   exit 0
 fi
 
-echo "error: recipe goldens changed but OUTPUT_EPOCH stayed at $head_epoch (base $base_epoch); bump it in src/build/cache.rs" >&2
+echo "error: recipe goldens changed, so OUTPUT_EPOCH in src/build/cache.rs must be above the base's: it is $head_epoch here and $base_epoch at the base." >&2
+echo "       If the base raised it since this branch was cut, merge the base first. Then set it to $((base_epoch + 1))." >&2
 echo "$changed" | sed 's/^/  changed: /' >&2
 exit 1

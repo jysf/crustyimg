@@ -1378,8 +1378,11 @@ pub(super) fn run_build(file: Option<&str>, global: &GlobalArgs) -> Result<(), C
         Some(committed) => {
             let d = lock::diff(&committed, &current, global.strict);
             // A tool change moves every key; say so once, before the per-output lines.
-            if let Some(note) = lock::tool_change(&committed.env, &current.env) {
-                eprintln!("{note}");
+            // Only when something drifted: an env difference that moved no key is not news.
+            if !d.changes.is_empty() {
+                if let Some(note) = lock::tool_change(&committed.env, &current.env) {
+                    eprintln!("{note}");
+                }
             }
             for change in &d.changes {
                 eprintln!("{change}");

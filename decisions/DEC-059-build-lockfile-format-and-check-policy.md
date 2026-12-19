@@ -193,8 +193,8 @@ Wrong if `--check` earns a reputation for false positives and gets removed from 
 Revisit if:
 
 - a same-env hash "regression" is traced to two machines sharing an `arch-os` but not a
-  codec build → `[env]` grows a codec-version fingerprint (a schema bump; see the 2026-12
-  amendment: an added `[env]` field is not a `version` bump);
+  codec build → `[env]` grows a codec-version fingerprint (`[env]` would grow a field, and by the
+  2026-12 amendment that does not bump `version`);
 - users ask for a machine-readable drift report → `--check --json` (a natural follow-up,
   deliberately not built here);
 - the pre-decode format sniff lands → the literal-`{ext}` residual closes at the prepare

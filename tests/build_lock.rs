@@ -546,3 +546,31 @@ fn check_names_a_tool_change_before_the_drift_lines() {
         "{stderr}"
     );
 }
+
+#[test]
+fn check_prints_no_note_when_the_env_differs_but_nothing_drifted() {
+    let dir = project();
+    let root = dir.path();
+
+    // A lockfile whose only difference from a fresh one is a missing
+    // `output_epoch`: every key is still the one this binary computes.
+    build_expect(root, &[], 0);
+    let text = read_lock_text(root);
+    let without_epoch: String = text
+        .lines()
+        .filter(|l| !l.starts_with("output_epoch"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_ne!(without_epoch, text, "the edit must remove the epoch line");
+    std::fs::write(lock_path(root), &without_epoch).unwrap();
+
+    let stderr = build_expect(root, &["--check"], 0);
+    assert!(
+        !stderr.contains("note:"),
+        "no note when no output drifted: {stderr}"
+    );
+    assert!(
+        stderr.contains("is up to date"),
+        "the lockfile reads as up to date: {stderr}"
+    );
+}
