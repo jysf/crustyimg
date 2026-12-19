@@ -24,7 +24,8 @@ Cycle prompts live in `prompts/SPEC-171-<cycle>.md`.
   and dash; renames and copies caught or exempted; the push-to-main path fetched `before` for every ordinary push
   shape (local, protocol v2). Scratch PR #290 against `main` printed `0 -> 1: ok` (base has no epoch), so AC-8's
   CI red path is unproven. Punch: that proof, the corpus README rule, an AGENTS build-side pointer. $7.22. macOS-only.
-- [ ] **punch list** — `prompts/SPEC-171-punchlist.md` (written 2026-12-17; Sonnet). Verify's 3 items plus the
-  maintainer's picks: the stale-branch message, DEC-059's trigger, the CHANGELOG exit codes, and the note line only
-  on drift (test first). The AC-8 scratch PR is based on the feature branch.
-- [ ] **ship**
+- [x] **punch list** — `prompts/SPEC-171-punchlist.md` (2026-12-18, Sonnet 5.5; 62bee5b9 + 1ad2666d). All seven
+  items; the note prints only on drift (new test red then green, its mutant red alone); default 1474, lean 1408.
+  Scratch PR #291 on the feature branch failed the epoch step on CI (run 50427629142, job 155593092553). CI green
+  at 1ad2666d (run 50428967084). Orchestrator read the diff and CI; no re-verify. $1.99.
+- [ ] **ship** — `prompts/SPEC-171-ship.md` (written 2026-12-18; Sonnet; runs after PR #289 merges)
