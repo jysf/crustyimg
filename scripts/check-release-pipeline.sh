@@ -5,15 +5,22 @@
 #
 #   C1  release.yml is exactly what `dist generate --mode=ci` produces
 #   C2  `dist plan`'s runner map is the expected four, and pr-run-mode is "plan"
-#   C3  release.yml's jobs and their `needs` graph
+#   C3  release.yml's jobs and their `needs` graph, the release gate and archive smoke included
 #   C4  each custom publish job's uses / permissions / secrets / with / if
 #   C5  announce waits on both custom publish jobs
 #   C6  no publish workflow has a push trigger; only the two publish files publish
 #   C7  each publish workflow's guard -> publish / dry-run wiring and permissions
+#   C8  host's `if` requires the release gate and the archive smoke to pass, and
+#       their two jobs call the right workflows with the right permissions
+#   C9  the gate and smoke workflows cannot skip themselves: no `if:` or
+#       `continue-on-error` on any job or step, the four smoke legs, and the steps
+#       that run the gate and the smoke
 #
 # The runner lives in `dist plan`'s output, not in release.yml, so C2 runs dist.
-# Every check runs even after a failure. Exit 1 if any check failed, 2 on a missing
-# tool or the wrong dist version.
+# Every check runs even after a failure. `host` treats a skipped job as passing, so C8
+# and C9 check that the gate and the smoke are named in its condition and can never
+# skip themselves. Exit 1 if any check failed, 2 on a missing tool or the wrong dist
+# version.
 # jq filters use $vars that jq, not the shell, expands.
 # shellcheck disable=SC2016
 set -euo pipefail
@@ -109,15 +116,17 @@ if [ -z "$release_json" ]; then
   bad C3 "$RELEASE does not parse as YAML"
 else
   jobs=$(q "$release_json" '.jobs | keys | sort | join(",")')
-  want_jobs="announce,build-global-artifacts,build-local-artifacts,custom-publish-crates,custom-publish-npm,host,plan,publish-homebrew-formula"
+  want_jobs="announce,build-global-artifacts,build-local-artifacts,custom-publish-crates,custom-publish-npm,custom-release-gate,custom-release-smoke,host,plan,publish-homebrew-formula"
   if [ "$jobs" != "$want_jobs" ]; then
     bad C3 "release.yml jobs are [$jobs], expected [$want_jobs]"
   fi
   for spec in \
     "plan=" \
     "build-local-artifacts=plan" \
-    "build-global-artifacts=plan,build-local-artifacts" \
-    "host=plan,build-local-artifacts,build-global-artifacts" \
+    "custom-release-gate=plan" \
+    "build-global-artifacts=plan,build-local-artifacts,custom-release-gate" \
+    "custom-release-smoke=plan,build-local-artifacts,custom-release-gate" \
+    "host=plan,build-local-artifacts,custom-release-gate,build-global-artifacts,custom-release-smoke" \
     "publish-homebrew-formula=plan,host" \
     "custom-publish-crates=plan,host" \
     "custom-publish-npm=plan,host" \
@@ -314,6 +323,82 @@ for x in crates npm; do
   fi
 done
 end C7 "publish workflows: triggers, gates, permissions, guard -> verdict check"
+
+# --- C8 -------------------------------------------------------------------
+# `host` treats a skipped job as passing, so a `needs` entry alone does not stop it:
+# its `if` must name each new job's result. And the two caller jobs must call the
+# right workflows with exactly the permissions those workflows need.
+begin
+if [ -z "$release_json" ]; then
+  bad C8 "$RELEASE does not parse as YAML"
+else
+  host_if=$(q "$release_json" '.jobs.host.if // ""')
+  for spec in \
+    'release-gate={"actions":"read","contents":"read"}' \
+    'release-smoke={"contents":"read"}'; do
+    x="${spec%%=*}"
+    want_perms="${spec#*=}"
+    job="custom-$x"
+    clause="(needs.$job.result == 'skipped' || needs.$job.result == 'success')"
+    if [[ "$host_if" != *"$clause"* ]]; then
+      bad C8 "host.if lacks $clause"
+    fi
+    uses=$(q "$release_json" '.jobs[$j].uses // "nothing"' --arg j "$job")
+    if [ "$uses" != "./.github/workflows/$x.yml" ]; then
+      bad C8 "$job uses $uses, expected ./.github/workflows/$x.yml"
+    fi
+    perms=$(q "$release_json" '.jobs[$j].permissions // {}' --arg j "$job" -S -c)
+    want_perms_sorted=$(printf '%s' "$want_perms" | jq -S -c .)
+    if [ "$perms" != "$want_perms_sorted" ]; then
+      bad C8 "$job permissions $perms, expected $want_perms_sorted"
+    fi
+  done
+fi
+end C8 "host.if requires the release gate and the archive smoke; their jobs' uses and permissions"
+
+# --- C9 -------------------------------------------------------------------
+# The gate and the smoke are called workflows. A called workflow whose jobs all skip
+# reports success to its caller, and `host` accepts that, so neither may hold an `if:`
+# or a `continue-on-error` anywhere, read a secret, or run on any other trigger.
+begin
+want_legs="aarch64-apple-darwin=macos-15,x86_64-apple-darwin=macos-15-intel,x86_64-pc-windows-msvc=windows-2022,x86_64-unknown-linux-gnu=ubuntu-22.04"
+for x in release-gate release-smoke; do
+  f="$WF/$x.yml"
+  j=""
+  if [ ! -f "$f" ]; then
+    bad C9 "$x.yml missing"
+  else
+    j=$(yaml_json "$f") || j=""
+    [ -n "$j" ] || bad C9 "$x.yml does not parse as YAML"
+  fi
+  if [ -n "$j" ]; then
+    triggers=$(q "$j" '.on | if type == "object" then keys elif type == "array" then . elif type == "string" then [.] else [] end | sort | join(",")')
+    [ "$triggers" = "workflow_call" ] || bad C9 "$x.yml triggers are [$triggers], expected [workflow_call]"
+    skippers=$(q "$j" '[(.jobs // {}) | to_entries[] | .key as $jk
+        | (select(.value | has("if")) | "\($jk).if"),
+          (select(.value | has("continue-on-error")) | "\($jk).continue-on-error"),
+          (.value.steps // [] | to_entries[]
+            | (select(.value | has("if")) | "\($jk).steps[\(.key)].if"),
+              (select(.value | has("continue-on-error")) | "\($jk).steps[\(.key)].continue-on-error"))]
+        | join(" ")')
+    [ -z "$skippers" ] || bad C9 "$x.yml has something that can skip or swallow a failure: $skippers"
+    names_secret=$(q "$j" 'tojson | test("secrets\\.")')
+    [ "$names_secret" = "false" ] || bad C9 "$x.yml names a secret"
+  fi
+  [ -n "$j" ] || j='{}'
+  if [ "$x" = release-gate ]; then
+    for want_run in 'scripts/release-gate.sh --self-test' 'scripts/release-gate.sh'; do
+      n=$(q "$j" '[(.jobs // {})[].steps // [] | .[] | select((.run // "") | gsub("^\\s+|\\s+$"; "") == $r)] | length' --arg r "$want_run")
+      [ "$n" != "0" ] && [ "$n" != "<jq error>" ] || bad C9 "$x.yml has no step that runs exactly '$want_run'"
+    done
+  else
+    legs=$(q "$j" '[(.jobs // {})[].strategy.matrix.include // [] | .[] | "\(.target)=\(.runner)"] | sort | join(",")')
+    [ "$legs" = "$want_legs" ] || bad C9 "$x.yml legs are [$legs], expected [$want_legs]"
+    n=$(q "$j" '[(.jobs // {})[].steps // [] | .[] | select((.run // "") | startswith("scripts/release-smoke.sh "))] | length')
+    [ "$n" = "1" ] || bad C9 "$x.yml has $n steps that run scripts/release-smoke.sh, expected 1"
+  fi
+done
+end C9 "gate and smoke workflows: workflow_call only, nothing can skip, four legs, the steps that decide"
 
 echo "$checks checks, $failed failed"
 [ "$failed" -eq 0 ]
