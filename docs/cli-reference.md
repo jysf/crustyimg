@@ -471,7 +471,7 @@ Every build writes **`crustyimg.build.lock`** next to the manifest — commit it
 one entry per output: the file it wrote (its path from the build root, so `./dist`,
 `a/../dist` and a link to `dist` record where the file really is), the source and recipe that produced it, the
 **cache key** (an identity of the *inputs*), the **hash** of the bytes written, and their
-size — plus one `[env]` block naming the crustyimg version, `arch-os`, and features the
+size — plus one `[env]` block naming the crustyimg version, `arch-os`, features, and the output epoch the
 build ran under. Outputs are sorted by path, so two clean builds on one machine produce a
 byte-identical lockfile and a review diff shows only what actually moved.
 
@@ -482,6 +482,12 @@ refilled, as in a plain build, and it compares the bytes this run produced, not 
 disk. A build refused before it starts (exit `2`) writes nothing under `--check` either. `--frozen` and
 `--locked` are aliases (there is no network to lock out). A missing lockfile under these flags is drift,
 not an error.
+
+When the lockfile was written by a different crustyimg version, feature set or output epoch and an
+output drifted, `--check` says so in one line before the drift lines (every output drifts when the
+tool's keys changed): run `crustyimg build`
+once and commit the refreshed lockfile. A crustyimg older than this release refuses a lockfile that
+has `output_epoch` (exit 2), so upgrade a CI's pinned crustyimg together with the lockfile.
 
 ```sh
 crustyimg build --check           # the CI gate: exit 7 if the build drifted

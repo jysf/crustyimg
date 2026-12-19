@@ -26,6 +26,9 @@ affected_scope:
   - src/build/cache.rs
   - src/build/mod.rs
   - src/cli/mod.rs
+  - src/cli/build.rs
+  - tests/recipe_corpus_output.rs
+  - scripts/check-output-epoch.sh
   - Cargo.toml
 
 tags:
@@ -42,10 +45,10 @@ tags:
 ## Decision
 
 The `crustyimg build` cache hashes with **`sha2`** (RustCrypto SHA-256 — one new
-top-level dependency); its **key** is a domain-separated digest of exactly seven
+top-level dependency); its **key** is a domain-separated digest of exactly nine
 output-affecting inputs — cache-schema version, crustyimg version, compiled-in feature
 signature, canonical recipe hash, encode quality, input **extension**, input **content
-hash** — and its **store** is a local, sharded, content-addressed directory
+hash**, output epoch, recorded golden-corpus digest — and its **store** is a local, sharded, content-addressed directory
 (`.crustyimg/cache/`) of self-describing entries, written atomically (`tmp/` →
 `rename`) and **verified on read**, where every structural anomaly degrades to a plain
 cache miss.
@@ -113,11 +116,13 @@ feature**, not its default build.
 Hashed with a one-byte **field tag** and a `u64` **length prefix** per field, so no two
 field values can concatenate into a third (`("ab","c")` must not equal `("a","bc")`):
 
-1. `CACHE_SCHEMA_VERSION` — bump to invalidate the whole cache when the cache logic
-   itself changes.
+1. `CACHE_SCHEMA_VERSION` — bump it when the cache's own logic or entry frame changes
+   (see the 2026-12 amendment).
 2. crustyimg version (`env!("CARGO_PKG_VERSION")`) — a new binary may encode differently.
-3. **Feature signature** — the compiled-in cargo features that can change encode bytes
-   (`avif`, `heic`, `webp-lossy`), sorted. Over-inclusion is a *safe* over-invalidation;
+3. **Feature signature** — the compiled-in cargo features that can change what a build
+   produces (`avif`, `heic`, `svg`, `webp-lossy`, listed in `KEYED_FEATURES`; the
+   byte-neutral `display` and `watch` are in `BYTE_NEUTRAL_FEATURES`, and a test fails on a
+   feature in neither), sorted. Over-inclusion is a *safe* over-invalidation;
    omission serves a stale artifact. This is also what stops an AVIF-enabled build's
    entry from being served to a default build that cannot encode AVIF.
 4. **Canonical recipe hash** — the digest of the parsed `Recipe`'s round-tripping TOML
@@ -131,6 +136,11 @@ field values can concatenate into a third (`("ab","c")` must not equal `("a","bc
 7. **Input content hash** — the source file's bytes. Content, not mtime/size: an
    mtime/size fast-path is explicitly out of scope (a future optimization *in front of*
    the content hash, never a replacement for it).
+8. **Output epoch** (`OUTPUT_EPOCH`): raised by any change that can move output bytes
+   within one crustyimg version. Never reset at a release.
+9. **Recorded golden-corpus digest** (`OUTPUT_EPOCH_GOLDEN_DIGEST`): the digest the epoch
+   was recorded against, so a golden change moves every key even if the epoch raise is
+   skipped.
 
 ### The key: what is deliberately NOT in it
 
@@ -221,7 +231,8 @@ uncached fallback silently diverge.
     though PNG ignores quality. Correct, and cheap relative to the alternative.
   - A hit trusts that the machine's encoders are deterministic. Held under experiment;
     it is a *within-machine* assumption, and a wrong one degrades to a stale output. The
-    schema version is the escape hatch.
+    output epoch is the escape hatch for bytes; the schema version is the one for the
+    cache's own format.
 
 - **Neutral:**
   - `--no-cache` is a global flag (clap `global = true`) and so parses on every
@@ -252,3 +263,17 @@ Right if STAGE-022's lockfile can pin this key without reshaping it, and if no
   (symlink-destination guard)
 - Stage: `projects/PROJ-007-reproducible-build/stages/STAGE-021-content-addressed-cache.md`
 - User docs: `docs/cli-reference.md` (`build [FILE]`, `--no-cache`)
+
+## Amendment (2026-12, SPEC-171)
+
+**`svg` and an output epoch join the key, and the schema version's role narrows.**
+A no-`svg` build reused an `svg` build's entry for an SVG source, and a `main` build reused a
+released binary's entries, because nothing in the key moved within one version. The key now
+holds `svg` and two new fields, the output epoch and the recorded golden-corpus digest.
+
+`CACHE_SCHEMA_VERSION` is bumped when the cache's own logic or entry frame changes. A change
+to the key's composition that already moves every key (as fields 8 and 9 do) needs no bump,
+because every existing entry is already a miss. Schema 2 stays reserved for per-output
+diagnostics in the entry frame (reconciliation E11). Three numbers, three reasons:
+`CACHE_SCHEMA_VERSION` for the cache's format, `SUPPORTED_LOCK_VERSION` for the lockfile's
+syntax, and `OUTPUT_EPOCH` for the bytes the pixel and codec path produces.

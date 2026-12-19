@@ -8,7 +8,8 @@
 //! Note what is NOT here: **version invalidation**. The shipped key folds in
 //! `env!("CARGO_PKG_VERSION")`, a compile-time const, so one test binary can
 //! never observe two crustyimg versions. That criterion is proven where it can
-//! be — the `compute_key` unit test in `src/build/cache.rs`.
+//! be — the `compute_key` unit test in `src/build/cache.rs`. The output epoch is
+//! the same kind of compiled-in constant and is proven there too.
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -580,4 +581,140 @@ out = "outB"
     );
     assert_eq!(build_ok(solo_root, &[]), (0, 1));
     assert_eq!(key_for(&lock_keys(solo_root), "outB/in.jpg"), key_b);
+}
+
+// ── `svg` is part of the key ──────────────────────────────────────────────────
+
+/// A text-free SVG: text depends on installed fonts, which differ by OS.
+const SVG_SOURCE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="#3a7"/></svg>"##;
+
+/// A one-SVG project under the default manifest `name`, so the format is left to
+/// the source and the key's recipe hash is the plain recipe hash.
+fn svg_project() -> TempDir {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path();
+    write_file(root, "r.toml", RESIZE_16.as_bytes());
+    write_file(root, "src/a.svg", SVG_SOURCE.as_bytes());
+    write_file(
+        root,
+        "crustyimg.build.toml",
+        br#"
+version = 1
+
+[[target]]
+source = "src/*.svg"
+recipe = "r.toml"
+out = "dist"
+"#,
+    );
+    dir
+}
+
+/// The keyed features this build was compiled with.
+fn enabled_features() -> Vec<&'static str> {
+    crustyimg::build::cache::KEYED_FEATURES
+        .iter()
+        .filter(|row| row.1)
+        .map(|row| row.0)
+        .collect()
+}
+
+/// The key a build with exactly `features` computes for the project's SVG.
+fn svg_key(features: &[&str]) -> crustyimg::build::cache::CacheKey {
+    use crustyimg::build::cache::{compute_key, hash_bytes, recipe_hash, signature_of};
+    let recipe = crustyimg::recipe::Recipe::from_toml(RESIZE_16).unwrap();
+    compute_key(
+        crustyimg::version(),
+        &signature_of(features.iter().copied()),
+        &recipe_hash(&recipe).unwrap(),
+        None,
+        "svg",
+        &hash_bytes(SVG_SOURCE.as_bytes()),
+    )
+}
+
+/// This build's keyed features with `svg` added or removed: the same binary as
+/// the one under test, differing only in SVG support.
+fn twin_features(with_svg: bool) -> Vec<&'static str> {
+    let mut features: Vec<&'static str> = enabled_features()
+        .into_iter()
+        .filter(|f| *f != "svg")
+        .collect();
+    if with_svg {
+        features.push("svg");
+    }
+    features
+}
+
+/// Store a 3×5 marker PNG in `dir`'s cache under `key`.
+fn seed_marker(dir: &Path, key: &crustyimg::build::cache::CacheKey) {
+    let img = RgbImage::from_pixel(3, 5, image::Rgb([9, 9, 9]));
+    let mut buf = Cursor::new(Vec::new());
+    DynamicImage::ImageRgb8(img)
+        .write_to(&mut buf, ImageFormat::Png)
+        .unwrap();
+    crustyimg::build::cache::Cache::open(dir.join(CACHE_DIR))
+        .unwrap()
+        .store(key, "png", &buf.into_inner())
+        .unwrap();
+}
+
+/// D1: a build without `svg` must fail on an SVG source whatever the cache holds,
+/// including an entry an `svg` build stored for the same source.
+#[cfg(not(feature = "svg"))]
+#[test]
+fn a_build_without_svg_does_not_reuse_an_svg_builds_entry() {
+    let dir = svg_project();
+    let root = dir.path();
+    seed_marker(root, &svg_key(&twin_features(true)));
+
+    let out = build(root, &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        out.status.code(),
+        Some(6),
+        "a no-svg build must fail on an SVG whatever the cache holds: {stderr}"
+    );
+    assert!(
+        stderr.contains("0 outputs (0 cached, 0 rebuilt), 1 failed"),
+        "{stderr}"
+    );
+}
+
+/// The mirror of D1, which runs on every required leg: an `svg` build must not
+/// reuse the entry its no-`svg` twin stored.
+#[cfg(feature = "svg")]
+#[test]
+fn an_svg_build_does_not_reuse_a_no_svg_builds_entry() {
+    let dir = svg_project();
+    let root = dir.path();
+
+    // The reality anchor: the key derived here is the key a real build writes,
+    // so the twin's key seeded below is the real twin's.
+    build_ok(root, &[]);
+    let own = svg_key(&twin_features(true)).to_hex();
+    let keys = lock_keys(root);
+    assert!(
+        keys.iter().any(|(_, k)| *k == own),
+        "derived key {own} is not the one the build wrote: {keys:?}"
+    );
+    let out_path = keys[0].0.clone();
+
+    std::fs::remove_dir_all(root.join(".crustyimg")).unwrap();
+    std::fs::remove_dir_all(root.join("dist")).unwrap();
+    seed_marker(root, &svg_key(&twin_features(false)));
+
+    let out = build(root, &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains("(0 cached, 1 rebuilt)"),
+        "a no-svg build's entry was reused: {stderr}"
+    );
+    let raster = image::open(root.join(&out_path)).expect("the output decodes");
+    assert_ne!(
+        (raster.width(), raster.height()),
+        (3, 5),
+        "the output is the seeded marker, not a real raster"
+    );
 }

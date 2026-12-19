@@ -1160,7 +1160,7 @@ fn write_lock(path: &str, contents: &str) -> Result<(), CliError> {
 ///
 /// Each input goes through the **content-addressed cache** (SPEC-064): its key
 /// is computed from the source bytes + extension, the canonical recipe, the
-/// quality, and this binary's version + features; a hit materializes the stored
+/// quality, and this binary's version, features and output epoch; a hit materializes the stored
 /// output and skips decode→pipeline→encode entirely, a miss runs the worker and
 /// stores the result. `--no-cache` bypasses the store in both directions.
 ///
@@ -1377,6 +1377,13 @@ pub(super) fn run_build(file: Option<&str>, global: &GlobalArgs) -> Result<(), C
         // `--check` / `--frozen` / `--locked`: assert, never write.
         Some(committed) => {
             let d = lock::diff(&committed, &current, global.strict);
+            // A tool change moves every key; say so once, before the per-output lines.
+            // Only when something drifted: an env difference that moved no key is not news.
+            if !d.changes.is_empty() {
+                if let Some(note) = lock::tool_change(&committed.env, &current.env) {
+                    eprintln!("{note}");
+                }
+            }
             for change in &d.changes {
                 eprintln!("{change}");
             }

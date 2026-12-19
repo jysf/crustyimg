@@ -10,7 +10,9 @@
 //!
 //! Goldens live in `tests/fixtures/recipe_corpus/<stem>.output`. Regenerate
 //! them with `CRUSTYIMG_BLESS=1 cargo test --test recipe_corpus_output --
-//! --ignored bless`, and only when an output is meant to change.
+//! --ignored bless`, and only when an output is meant to change. Blessing prints
+//! the corpus digest; a changed golden also raises `OUTPUT_EPOCH` and re-records
+//! the digest in `src/build/cache.rs`, and the test below names both.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -1182,6 +1184,114 @@ fn bless_all() {
         ));
         std::fs::write(path, render_file(stem, &rows, &optimize)).expect("write golden");
     }
+    eprintln!(
+        "golden corpus digest is now {}; record it in OUTPUT_EPOCH_GOLDEN_DIGEST and raise \
+         OUTPUT_EPOCH to {}",
+        corpus_digest(&corpus_files()),
+        crustyimg::build::cache::OUTPUT_EPOCH + 1
+    );
+}
+
+// ─── The corpus digest the build cache's output epoch is recorded against ───
+
+/// Every committed `*.output` golden as `(file name, text)`, read as it is on
+/// disk (a Windows checkout may have converted it to CRLF). Derived from the
+/// directory, so a new target's file joins the digest on its own.
+fn corpus_files() -> Vec<(String, String)> {
+    let mut files: Vec<(String, String)> = std::fs::read_dir(corpus_dir())
+        .expect("the corpus directory is readable")
+        .map(|entry| entry.expect("a directory entry").path())
+        .filter(|path| path.extension() == Some(OsStr::new("output")))
+        .map(|path| {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
+            (name, text)
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+/// SHA-256 over the corpus: files sorted by name, line endings normalized, `#`
+/// comment lines dropped, each file's name and body length-prefixed.
+///
+/// The digest is the same on every OS and unmoved by the bless header's wording.
+fn corpus_digest(files: &[(String, String)]) -> String {
+    let mut sorted: Vec<&(String, String)> = files.iter().collect();
+    sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+
+    let mut hasher = Sha256::new();
+    for (name, text) in sorted {
+        let mut body = String::new();
+        for line in text.lines().filter(|l| !l.starts_with('#')) {
+            body.push_str(line);
+            body.push('\n');
+        }
+        hasher.update((name.len() as u64).to_le_bytes());
+        hasher.update(name.as_bytes());
+        hasher.update((body.len() as u64).to_le_bytes());
+        hasher.update(body.as_bytes());
+    }
+    hex(&hasher.finalize())
+}
+
+#[test]
+fn golden_corpus_matches_the_recorded_epoch() {
+    use crustyimg::build::cache::{OUTPUT_EPOCH, OUTPUT_EPOCH_GOLDEN_DIGEST};
+
+    let files = corpus_files();
+    // A literal, so a directory read that finds nothing cannot pass.
+    assert_eq!(files.len(), 66, "22 recipes x 3 targets");
+    let digest = corpus_digest(&files);
+    assert_eq!(
+        digest,
+        OUTPUT_EPOCH_GOLDEN_DIGEST,
+        "the golden corpus changed under OUTPUT_EPOCH {OUTPUT_EPOCH}: raise OUTPUT_EPOCH to {} \
+         and set OUTPUT_EPOCH_GOLDEN_DIGEST to \"{digest}\" in src/build/cache.rs",
+        OUTPUT_EPOCH + 1
+    );
+}
+
+#[test]
+fn corpus_digest_ignores_line_endings_and_comments() {
+    let files = |a: &str, b: &str| {
+        vec![
+            ("a.output".to_owned(), a.to_owned()),
+            ("b.output".to_owned(), b.to_owned()),
+        ]
+    };
+    let base = files("# header\nrow one\nrow two\n", "row three\n");
+    let digest = corpus_digest(&base);
+
+    let crlf = files("# header\r\nrow one\r\nrow two\r\n", "row three\r\n");
+    assert_eq!(corpus_digest(&crlf), digest, "CRLF and LF digest the same");
+
+    let reworded = files("# a different header\nrow one\nrow two\n", "row three\n");
+    assert_eq!(
+        corpus_digest(&reworded),
+        digest,
+        "a comment line is ignored"
+    );
+
+    let body = files("# header\nrow onE\nrow two\n", "row three\n");
+    assert_ne!(corpus_digest(&body), digest, "one changed body character");
+
+    let mut renamed = base.clone();
+    renamed[0].0 = "c.output".to_owned();
+    assert_ne!(corpus_digest(&renamed), digest, "a renamed file");
+
+    let mut added = base.clone();
+    added.push(("c.output".to_owned(), "row four\n".to_owned()));
+    assert_ne!(corpus_digest(&added), digest, "a third file");
+
+    let mut reversed = base.clone();
+    reversed.reverse();
+    assert_eq!(
+        corpus_digest(&reversed),
+        digest,
+        "listing order is irrelevant"
+    );
 }
 
 #[test]

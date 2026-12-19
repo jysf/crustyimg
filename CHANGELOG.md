@@ -109,6 +109,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exited 2 on every later run; it is now refused on the first.
 - `build --watch` no longer rebuilds in a loop when `out` is a link into a watched source folder, and no
   longer misses an edit to a source that sits inside an `out` folder.
+- `build` no longer serves an output from the cache when the binary that wrote it differs in
+  SVG support, or in a change to output bytes within one version. The cache key now includes
+  `svg` and an output epoch, which the lockfile records as `[env] output_epoch`. After
+  upgrading, the first `build --check` against an older lockfile exits 7, reports every output as
+  changed and says why, and the cache rebuilds once. Run `crustyimg build` once and commit the
+  lockfile. A crustyimg older than this release reading the new lockfile exits 2. The note about a
+  different crustyimg build prints only when an output actually drifted.
 
 ### Breaking
 

@@ -616,6 +616,9 @@ build pulls in) runs `just wasm-check` and `just wasm-test` before the
 push, and its file list includes what they touch (`tests/wasm_roundtrip.rs`,
 `scripts/wasm-ci-check.sh`). SPEC-159's wasm leg found both after the push.
 
+A change that can move an output's bytes raises `OUTPUT_EPOCH` in
+`src/build/cache.rs` in the same PR; see "Output epoch" below.
+
 A build that reports a fact about the repo (a file is or isn't on `main`,
 a count, a line's history) or explains a mismatch with the spec shows the
 command that established it. Without one, it reports the mismatch as
@@ -661,6 +664,15 @@ this, but naming the base is the reliable form. `just decisions-audit`
 (no flag) lints the records themselves. See
 `/guidance/recommended-tools.md` for optional, heavier verify tooling
 (e.g. LineSpec for protocol-level integration tests).
+
+#### Output epoch
+
+Any change that can move an output's bytes raises `OUTPUT_EPOCH` in `src/build/cache.rs` in
+the same PR, whether or not a golden catches it. That includes codec settings, pixel maths, and
+a `Cargo.lock` bump of a codec, resize or SVG crate. The goldens see pixels and two lossless
+encoders, never lossy bytes or decoders. CI fails a PR that changes an existing recipe golden
+without the raise; nothing else checks it. A reviewer who cannot rule a byte change out asks for
+the raise: a needless one costs one cache rebuild, and a missed one serves stale outputs.
 
 #### Negative controls: one revert per condition, and the flip is the evidence
 

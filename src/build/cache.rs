@@ -24,7 +24,13 @@
 //! In, domain-separated so no two field values can concatenate into a third:
 //! the [`CACHE_SCHEMA_VERSION`], the crustyimg version, the compiled-in
 //! [`feature_signature`], the canonical [`recipe_hash`], the encode quality, the
-//! input's lowercased **extension**, and the input's **content hash**.
+//! input's lowercased **extension**, the input's **content hash**, the
+//! [`OUTPUT_EPOCH`], and the golden-corpus digest the epoch was recorded against
+//! ([`OUTPUT_EPOCH_GOLDEN_DIGEST`]).
+//!
+//! The version alone cannot tell two builds of the same release apart, and a
+//! build of `main` shares its release's version. The epoch is how a change to
+//! output bytes moves every key inside one version.
 //!
 //! The extension is load-bearing, not decoration: crustyimg routes decode by
 //! extension (RAW previews, SPEC-061/DEC-055), so the same bytes named `.nef`
@@ -75,10 +81,29 @@ use crate::recipe::{Recipe, RecipeError};
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
-/// The on-disk cache format version. Bump to invalidate every existing entry
-/// when the *cache logic itself* changes (key composition, entry framing) in a
-/// way that would otherwise let a stale entry look valid.
+/// The on-disk cache format version. Bump it when the cache's own logic or entry
+/// frame changes in a way that would otherwise let a stale entry look valid.
+///
+/// A change to the key's composition that already moves every key needs no bump:
+/// every existing entry is already a miss. A change to the bytes the pixel and
+/// codec path produces is [`OUTPUT_EPOCH`]'s job, not this one's.
 pub const CACHE_SCHEMA_VERSION: u32 = 1;
+
+/// Raised by any change that can move an output's bytes within one crustyimg
+/// version: a codec setting, a pixel step's maths, a codec, resize or SVG crate
+/// bump. It is part of every key and recorded in the lockfile's `[env]`.
+///
+/// Starts at 1; 0 means "a lockfile written before the epoch existed". Never
+/// reset at a release.
+pub const OUTPUT_EPOCH: u32 = 1;
+
+/// The digest of the committed golden corpus that [`OUTPUT_EPOCH`] was recorded
+/// against (`corpus_digest` in `tests/recipe_corpus_output.rs`).
+///
+/// It is part of every key too, so a golden change that records only the digest,
+/// and forgets the epoch, still invalidates every cache.
+pub const OUTPUT_EPOCH_GOLDEN_DIGEST: &str =
+    "9f39151a002a99f8ae27b608579ec5000e401915a8147c59219a89dd0cc11ec8";
 
 /// The cache root, relative to the process working directory — the same
 /// convention the manifest's own paths follow (DEC-057).
@@ -208,25 +233,45 @@ pub fn recipe_hash(recipe: &Recipe) -> Result<Hash, RecipeError> {
     Ok(hash_bytes(recipe.to_toml()?.as_bytes()))
 }
 
-/// The compiled-in cargo features that can change an encode's output bytes,
-/// sorted and comma-joined (`""` for the default build).
+/// Every cargo feature that can change what a build produces, and whether this
+/// build compiled it in. Each is part of the key.
+///
+/// `svg` decides whether an SVG source decodes at all, `avif` and `webp-lossy`
+/// add encoders, and `heic` adds a decoder. A test fails when a `Cargo.toml`
+/// feature is in neither this list nor [`BYTE_NEUTRAL_FEATURES`].
 ///
 /// Over-inclusion is a *safe* over-invalidation: a feature listed here that
 /// turns out not to affect bytes only costs a rebuild. Omitting one that does
 /// affect bytes serves a stale artifact — so when in doubt, list it.
-pub fn feature_signature() -> String {
-    let mut features: Vec<&str> = Vec::new();
-    if cfg!(feature = "avif") {
-        features.push("avif");
-    }
-    if cfg!(feature = "heic") {
-        features.push("heic");
-    }
-    if cfg!(feature = "webp-lossy") {
-        features.push("webp-lossy");
-    }
+pub const KEYED_FEATURES: &[(&str, bool)] = &[
+    ("avif", cfg!(feature = "avif")),
+    ("heic", cfg!(feature = "heic")),
+    ("svg", cfg!(feature = "svg")),
+    ("webp-lossy", cfg!(feature = "webp-lossy")),
+];
+
+/// Cargo features that never change an output's bytes: `display` only drives the
+/// terminal preview and `watch` only the rebuild loop.
+pub const BYTE_NEUTRAL_FEATURES: &[&str] = &["display", "watch"];
+
+/// The feature signature for `names`: only the names in [`KEYED_FEATURES`],
+/// sorted, deduplicated and comma-joined. This is the one place the format is
+/// written, so the binary and the tests that derive a key cannot disagree on it.
+pub fn signature_of<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
+    let mut features: Vec<&str> = names
+        .into_iter()
+        .filter(|n| KEYED_FEATURES.iter().any(|row| row.0 == *n))
+        .collect();
     features.sort_unstable();
+    features.dedup();
     features.join(",")
+}
+
+/// The compiled-in cargo features that can change what a build produces,
+/// sorted and comma-joined (`"avif,svg"` for the default build, `""` for a lean
+/// one). See [`KEYED_FEATURES`].
+pub fn feature_signature() -> String {
+    signature_of(KEYED_FEATURES.iter().filter(|row| row.1).map(|row| row.0))
 }
 
 /// Absorb one field into the running digest, tagged and length-prefixed.
@@ -255,8 +300,9 @@ pub(crate) fn absorb(hasher: &mut Sha256, tag: u8, bytes: &[u8]) {
 /// - `input_ext` — the input's lowercased extension (decode is extension-routed).
 /// - `input_hash` — [`hash_bytes`] of the input file's contents.
 ///
-/// [`CACHE_SCHEMA_VERSION`] is folded in as well, so bumping the const
-/// invalidates every entry without touching a caller.
+/// [`CACHE_SCHEMA_VERSION`], [`OUTPUT_EPOCH`] and [`OUTPUT_EPOCH_GOLDEN_DIGEST`]
+/// are folded in as well, so changing any const invalidates every entry without
+/// touching a caller.
 pub fn compute_key(
     version: &str,
     features: &str,
@@ -267,6 +313,8 @@ pub fn compute_key(
 ) -> CacheKey {
     compute_key_with_schema(
         CACHE_SCHEMA_VERSION,
+        OUTPUT_EPOCH,
+        OUTPUT_EPOCH_GOLDEN_DIGEST,
         version,
         features,
         recipe_hash,
@@ -276,13 +324,18 @@ pub fn compute_key(
     )
 }
 
-/// [`compute_key`] with the schema version as a parameter.
+/// [`compute_key`] with the schema version, output epoch and recorded golden
+/// digest as parameters.
 ///
-/// Exists so the unit tests can prove the schema version is load-bearing: it is
-/// a compiled-in const, so no test running one binary can observe two values of
-/// it through the public [`compute_key`].
+/// Exists so the unit tests can prove each is load-bearing: they are compiled-in
+/// consts, so no test running one binary can observe two values of them through
+/// the public [`compute_key`].
+// One parameter per key field is the point: a test varies each one alone.
+#[allow(clippy::too_many_arguments)]
 fn compute_key_with_schema(
     schema: u32,
+    epoch: u32,
+    golden_digest: &str,
     version: &str,
     features: &str,
     recipe_hash: &Hash,
@@ -302,6 +355,8 @@ fn compute_key_with_schema(
     }
     absorb(&mut hasher, 6, input_ext.as_bytes());
     absorb(&mut hasher, 7, input_hash.as_bytes());
+    absorb(&mut hasher, 8, &epoch.to_le_bytes());
+    absorb(&mut hasher, 9, golden_digest.as_bytes());
     CacheKey(Hash(hasher.finalize().into()))
 }
 
@@ -667,9 +722,11 @@ mod tests {
         // 7. cache-schema version. Same argument as the crustyimg version: a
         //    const, reachable only through the schema-parameterized composition
         //    the public `compute_key` delegates to.
-        let at_schema = |s| {
+        let at = |schema, epoch, digest: &str| {
             compute_key_with_schema(
-                s,
+                schema,
+                epoch,
+                digest,
                 &b.version,
                 &b.features,
                 &b.recipe,
@@ -679,14 +736,42 @@ mod tests {
             )
         };
         assert_eq!(
-            at_schema(CACHE_SCHEMA_VERSION),
+            at(
+                CACHE_SCHEMA_VERSION,
+                OUTPUT_EPOCH,
+                OUTPUT_EPOCH_GOLDEN_DIGEST
+            ),
             k,
-            "compute_key must fold in the schema const"
+            "compute_key must fold in the schema, epoch and digest consts"
         );
         assert_ne!(
-            at_schema(CACHE_SCHEMA_VERSION + 1),
+            at(
+                CACHE_SCHEMA_VERSION + 1,
+                OUTPUT_EPOCH,
+                OUTPUT_EPOCH_GOLDEN_DIGEST
+            ),
             k,
             "cache-schema version must affect the key"
+        );
+
+        // 8. output epoch. A compiled-in const too, so only the parameterized
+        //    composition can show it is load-bearing.
+        assert_ne!(
+            at(
+                CACHE_SCHEMA_VERSION,
+                OUTPUT_EPOCH + 1,
+                OUTPUT_EPOCH_GOLDEN_DIGEST
+            ),
+            k,
+            "output epoch must affect the key"
+        );
+
+        // 9. recorded golden-corpus digest: re-recording it moves every key even
+        //    when the epoch number stays put.
+        assert_ne!(
+            at(CACHE_SCHEMA_VERSION, OUTPUT_EPOCH, "another-digest"),
+            k,
+            "recorded golden digest must affect the key"
         );
     }
 
@@ -730,6 +815,104 @@ mod tests {
         assert_eq!(sig.contains("avif"), cfg!(feature = "avif"));
         assert_eq!(sig.contains("heic"), cfg!(feature = "heic"));
         assert_eq!(sig.contains("webp-lossy"), cfg!(feature = "webp-lossy"));
+        assert_eq!(
+            sig.split(',').any(|f| f == "svg"),
+            cfg!(feature = "svg"),
+            "svg decides whether an SVG source decodes, so it is part of the signature"
+        );
+        assert_eq!(
+            sig,
+            signature_of(KEYED_FEATURES.iter().filter(|r| r.1).map(|r| r.0)),
+            "the signature is signature_of over this build's compiled-in rows"
+        );
+    }
+
+    /// Problems between a `Cargo.toml`'s `[features]` and the two lists: names in
+    /// neither, names in both, and listed names that are not features.
+    fn feature_table_problems(
+        cargo_toml: &str,
+        keyed: &[&str],
+        neutral: &[&str],
+    ) -> (Vec<String>, Vec<String>, Vec<String>) {
+        let doc: toml::Table = cargo_toml.parse().expect("Cargo.toml parses");
+        let features: Vec<String> = doc["features"]
+            .as_table()
+            .expect("[features] is a table")
+            .keys()
+            .filter(|k| k.as_str() != "default")
+            .cloned()
+            .collect();
+        let in_neither = features
+            .iter()
+            .filter(|f| !keyed.contains(&f.as_str()) && !neutral.contains(&f.as_str()))
+            .cloned()
+            .collect();
+        let in_both = keyed
+            .iter()
+            .filter(|f| neutral.contains(f))
+            .map(|f| (*f).to_owned())
+            .collect();
+        let not_features = keyed
+            .iter()
+            .chain(neutral.iter())
+            .filter(|f| !features.iter().any(|g| g == *f))
+            .map(|f| (*f).to_owned())
+            .collect();
+        (in_neither, in_both, not_features)
+    }
+
+    #[test]
+    fn every_cargo_feature_is_keyed_or_byte_neutral() {
+        let keyed: Vec<&str> = KEYED_FEATURES.iter().map(|r| r.0).collect();
+        // Read at run time, not with `include_str!`: the "no internal id in shipped
+        // text" scan treats every `include_str!` under `src/` as text users see.
+        let cargo_toml =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
+                .expect("Cargo.toml is readable");
+        let (in_neither, in_both, not_features) =
+            feature_table_problems(&cargo_toml, &keyed, BYTE_NEUTRAL_FEATURES);
+        assert!(
+            in_neither.is_empty(),
+            "Cargo.toml features in neither KEYED_FEATURES nor BYTE_NEUTRAL_FEATURES: {in_neither:?}"
+        );
+        assert!(in_both.is_empty(), "features in both lists: {in_both:?}");
+        assert!(
+            not_features.is_empty(),
+            "listed names that are not Cargo features: {not_features:?}"
+        );
+        assert!(keyed.contains(&"svg"), "svg decides whether SVG decodes");
+
+        // The checker itself: each kind of problem is reported on a table of its own.
+        let table = "[features]\ndefault = [\"a\"]\na = []\nb = []\n";
+        assert_eq!(
+            feature_table_problems(table, &["a"], &[]).0,
+            vec!["b".to_owned()],
+            "a feature in neither list"
+        );
+        assert_eq!(
+            feature_table_problems(table, &["a", "b"], &["b"]).1,
+            vec!["b".to_owned()],
+            "a feature in both lists"
+        );
+        assert_eq!(
+            feature_table_problems(table, &["a", "b", "ghost"], &[]).2,
+            vec!["ghost".to_owned()],
+            "a listed name that is not a feature"
+        );
+        assert_eq!(
+            feature_table_problems(table, &["a", "b"], &[]),
+            (vec![], vec![], vec![]),
+            "`default` is skipped by name"
+        );
+    }
+
+    #[test]
+    fn signature_of_keeps_only_keyed_names_sorted_and_deduped() {
+        assert_eq!(signature_of(["webp-lossy", "avif"]), "avif,webp-lossy");
+        assert_eq!(signature_of(["svg", "svg"]), "svg");
+        assert_eq!(signature_of(["display", "watch", "nonsense"]), "");
+        assert_eq!(signature_of([]), "");
+        assert_eq!(signature_of(["heic", "svg", "avif"]), "avif,heic,svg");
     }
 
     #[test]

@@ -26,6 +26,7 @@ affected_scope:
   - src/build/lock.rs
   - src/build/mod.rs
   - src/cli/mod.rs
+  - src/cli/build.rs
 
 tags:
   - build
@@ -41,7 +42,7 @@ tags:
 
 `crustyimg build` writes a committed **`crustyimg.build.lock`**: a versioned TOML file
 with one `[[output]]` per written file — `{path, source, recipe, key, hash, bytes}` —
-and one `[env]` block `{crustyimg_version, target, features}`.
+and one `[env]` block `{crustyimg_version, target, features, output_epoch}`.
 
 The `key` is the **pinned** DEC-058 cache key. The `hash` is the **recorded** SHA-256 of
 the bytes actually written, together with the `[env]` they were observed under. That
@@ -192,7 +193,8 @@ Wrong if `--check` earns a reputation for false positives and gets removed from 
 Revisit if:
 
 - a same-env hash "regression" is traced to two machines sharing an `arch-os` but not a
-  codec build → `[env]` grows a codec-version fingerprint (a schema bump);
+  codec build → `[env]` grows a codec-version fingerprint (`[env]` would grow a field, and by the
+  2026-12 amendment that does not bump `version`);
 - users ask for a machine-readable drift report → `--check --json` (a natural follow-up,
   deliberately not built here);
 - the pre-decode format sniff lands → the literal-`{ext}` residual closes at the prepare
@@ -211,3 +213,13 @@ Revisit if:
   DEC-015 (partial-batch exit 6)
 - Stage: `projects/PROJ-007-reproducible-build/stages/STAGE-022-reproducibility-lockfile.md`
 - User docs: `docs/cli-reference.md` (`build [FILE]` → "The lockfile")
+
+## Amendment (2026-12, SPEC-171)
+
+**`[env]` gains `output_epoch`, with no lockfile `version` bump.** A lockfile without it
+reads as epoch 0 (`#[serde(default)]`), so this binary reads every older lockfile and reports
+its drift (exit 7). A crustyimg that predates the field refuses the new lockfile (exit 2,
+`unknown field output_epoch`): `deny_unknown_fields` rejects the field before the `version`
+gate runs. So `version = 2` would change nothing for old readers, and would give new readers
+a v1 branch for nothing. `--check` now names a tool change (version, features, epoch) in one
+line before the drift lines. `[env]` is still never drift by itself.

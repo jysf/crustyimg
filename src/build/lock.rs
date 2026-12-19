@@ -10,7 +10,8 @@
 //! [env]
 //! crustyimg_version = "0.4.0"
 //! target = "aarch64-macos"
-//! features = ""
+//! features = "avif,svg"
+//! output_epoch = 1
 //!
 //! [[output]]
 //! path = "dist/a.png"
@@ -24,8 +25,8 @@
 //! ## Pin the robust, record the fragile
 //!
 //! `key` is the shipped cache key (DEC-058): a domain-separated digest of tool
-//! version + features + canonical recipe + quality + input extension + input
-//! content. It is a function of the **inputs only**, so it reproduces on any
+//! version, features, output epoch, canonical recipe, quality, input extension
+//! and input content. It is a function of the **inputs only**, so it reproduces on any
 //! machine — which is why key equality *is* input equality, and a key change is
 //! an unambiguous, cross-machine drift signal.
 //!
@@ -124,7 +125,7 @@ pub enum LockError {
 /// The environment a build's output hashes were **observed under**.
 ///
 /// Not part of any output's identity — the pinned `key` already carries the tool
-/// version and feature signature. `[env]` exists so [`diff`] can tell "the
+/// version, feature signature and output epoch. `[env]` exists so [`diff`] can tell "the
 /// encoder produced different bytes on this same machine" (a regression) from
 /// "these bytes were recorded on another arch" (expected variance).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,9 +135,14 @@ pub struct LockEnv {
     pub crustyimg_version: String,
     /// `"{ARCH}-{OS}"` from `std::env::consts` (e.g. `"aarch64-macos"`).
     pub target: String,
-    /// The compiled-in encode-affecting cargo features (see
-    /// [`super::cache::feature_signature`]); `""` for a default build.
+    /// The compiled-in output-affecting cargo features (see
+    /// [`super::cache::feature_signature`]); `""` for a lean build, `"avif,svg"`
+    /// for a default one.
     pub features: String,
+    /// The output epoch of the binary (see [`super::cache::OUTPUT_EPOCH`]). A
+    /// lockfile written before the field existed reads as 0.
+    #[serde(default)]
+    pub output_epoch: u32,
 }
 
 /// One built output: where it was written, what produced it, and what it was.
@@ -187,7 +193,7 @@ pub struct BuildLock {
 /// From `std::env::consts`, so no dependency and no build script. This is a
 /// coarse fingerprint on purpose: it separates the machines whose encoders can
 /// legitimately disagree on bytes, and nothing finer is load-bearing (the tool
-/// version and feature set live in the pinned key).
+/// version, feature set and output epoch live in the pinned key).
 pub fn current_target() -> String {
     format!("{}-{}", std::env::consts::ARCH, std::env::consts::OS)
 }
@@ -198,7 +204,56 @@ pub fn current_env() -> LockEnv {
         crustyimg_version: crate::version().to_owned(),
         target: current_target(),
         features: super::cache::feature_signature(),
+        output_epoch: super::cache::OUTPUT_EPOCH,
     }
+}
+
+/// One line naming what differs between the tool that wrote a committed lockfile
+/// and this one — `crustyimg_version`, `features` and `output_epoch`, in that
+/// order — or `None` when none of them does.
+///
+/// Such a difference moves every output's key, so without this line `--check`
+/// reports each output as "inputs changed". A `target` difference is not a tool
+/// change: the cross-env rule in [`diff`] already handles it.
+pub fn tool_change(committed: &LockEnv, current: &LockEnv) -> Option<String> {
+    // An empty feature set reads as a word, not as nothing.
+    let shown = |f: &str| {
+        if f.is_empty() {
+            "none".to_owned()
+        } else {
+            f.to_owned()
+        }
+    };
+
+    let mut changed: Vec<String> = Vec::new();
+    if committed.crustyimg_version != current.crustyimg_version {
+        changed.push(format!(
+            "version {} → {}",
+            committed.crustyimg_version, current.crustyimg_version
+        ));
+    }
+    if committed.features != current.features {
+        changed.push(format!(
+            "features {} → {}",
+            shown(&committed.features),
+            shown(&current.features)
+        ));
+    }
+    if committed.output_epoch != current.output_epoch {
+        changed.push(format!(
+            "output epoch {} → {}",
+            committed.output_epoch, current.output_epoch
+        ));
+    }
+    if changed.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "note: the lockfile was written by a different crustyimg build ({}), so every \
+         output's key changed. If nothing else changed, run `crustyimg build` once and \
+         commit crustyimg.build.lock to refresh it.",
+        changed.join(", ")
+    ))
 }
 
 impl BuildLock {
@@ -288,7 +343,8 @@ pub enum LockChangeKind {
     /// The lockfile pins an output the current build no longer produces.
     Removed,
     /// The pinned cache key changed: a source, recipe, quality, or the tool
-    /// version differs. Input drift — unambiguous, and env-independent.
+    /// version, feature set or output epoch differs. Input drift — unambiguous,
+    /// and env-independent.
     KeyChanged {
         /// The key the lockfile pinned.
         committed: String,
@@ -423,8 +479,8 @@ impl LockDiff {
 ///   - different `env.target` → **informational**, because encoder bytes are not
 ///     promised across arch/OS — unless `strict`, which promotes it to drift.
 ///
-/// `env` differences alone are never drift: a version or feature change already
-/// moves every `key`, and a bare arch change is what the cross-env rule exists
+/// `env` differences alone are never drift: a version, feature or output-epoch
+/// change already moves every `key`, and a bare arch change is what the cross-env rule exists
 /// to tolerate.
 pub fn diff(committed: &BuildLock, current: &BuildLock, strict: bool) -> LockDiff {
     let same_env = committed.env.target == current.env.target;
@@ -548,7 +604,88 @@ bytes = 100
             crustyimg_version: "0.4.0".to_owned(),
             target: target.to_owned(),
             features: String::new(),
+            output_epoch: 0,
         }
+    }
+
+    #[test]
+    fn lockfile_without_output_epoch_reads_as_epoch_zero() {
+        let lock = BuildLock::from_toml(VALID).expect("an older lockfile still parses");
+        assert_eq!(lock.env.output_epoch, 0);
+        assert_eq!(
+            current_env().output_epoch,
+            crate::build::cache::OUTPUT_EPOCH
+        );
+
+        let mut env = env("aarch64-macos");
+        env.output_epoch = 1;
+        let text = BuildLock::new(env, vec![]).to_toml().unwrap();
+        assert!(text.contains("output_epoch = 1"), "{text}");
+    }
+
+    #[test]
+    fn rejects_an_unknown_env_field() {
+        let text = VALID.replace("features = \"\"", "features = \"\"\ncodec = \"x\"");
+        let err = BuildLock::from_toml(&text).expect_err("an unknown [env] field is refused");
+        assert!(matches!(err, LockError::Parse(_)), "{err:?}");
+        assert!(err.to_string().contains("codec"), "{err}");
+    }
+
+    #[test]
+    fn tool_change_names_each_changed_field_only() {
+        const REFRESH: &str = "run `crustyimg build` once and commit crustyimg.build.lock";
+        let base = env("aarch64-macos");
+        let with = |f: &dyn Fn(&mut LockEnv)| {
+            let mut e = base.clone();
+            f(&mut e);
+            e
+        };
+
+        let version = tool_change(&base, &with(&|e| e.crustyimg_version = "0.9.0".into()))
+            .expect("a version change is a tool change");
+        assert!(version.contains("version 0.4.0 → 0.9.0"), "{version}");
+        assert!(!version.contains("features"), "{version}");
+        assert!(!version.contains("output epoch"), "{version}");
+        assert!(version.contains(REFRESH), "{version}");
+
+        // An empty feature set prints as a word, not as nothing.
+        let features = tool_change(&base, &with(&|e| e.features = "avif,svg".into()))
+            .expect("a feature change is a tool change");
+        assert!(features.contains("features none → avif,svg"), "{features}");
+        assert!(!features.contains("version"), "{features}");
+        assert!(!features.contains("output epoch"), "{features}");
+        assert!(features.contains(REFRESH), "{features}");
+
+        let epoch = tool_change(&base, &with(&|e| e.output_epoch = 1))
+            .expect("an epoch change is a tool change");
+        assert!(epoch.contains("output epoch 0 → 1"), "{epoch}");
+        assert!(!epoch.contains("version"), "{epoch}");
+        assert!(!epoch.contains("features"), "{epoch}");
+        assert!(epoch.contains(REFRESH), "{epoch}");
+
+        let all = tool_change(
+            &base,
+            &with(&|e| {
+                e.crustyimg_version = "0.9.0".into();
+                e.features = "avif,svg".into();
+                e.output_epoch = 1;
+            }),
+        )
+        .expect("three changes");
+        let (v, f, o) = (
+            all.find("version 0.4.0 → 0.9.0").expect("version"),
+            all.find("features none → avif,svg").expect("features"),
+            all.find("output epoch 0 → 1").expect("epoch"),
+        );
+        assert!(v < f && f < o, "order is version, features, epoch: {all}");
+        assert!(all.contains(REFRESH), "{all}");
+
+        assert_eq!(
+            tool_change(&base, &with(&|e| e.target = "x86_64-linux".into())),
+            None,
+            "a target-only difference is the cross-env rule's, not a tool change"
+        );
+        assert_eq!(tool_change(&base, &base), None);
     }
 
     #[test]

@@ -482,3 +482,95 @@ fn non_hex_digest_in_lock_is_exit_2_not_a_panic() {
         assert_eq!(read_lock_text(root), text, "the lockfile is untouched");
     }
 }
+
+// ── A tool change is named before the drift lines ─────────────────────────────
+
+#[test]
+fn check_names_a_tool_change_before_the_drift_lines() {
+    const NOTE: &str = "note: the lockfile was written by a different crustyimg build";
+    let dir = project();
+    let root = dir.path();
+
+    // 1. A fresh build records the epoch, so the edit below really removes it.
+    build_expect(root, &[], 0);
+    let text = read_lock_text(root);
+    assert!(
+        text.contains("output_epoch = 1"),
+        "lockfile has no output_epoch: {text}"
+    );
+
+    // 2. A lockfile an older binary wrote: no `output_epoch`, and the keys that
+    //    binary computed (its keys cannot equal this binary's, which is the point).
+    let older: String = text
+        .lines()
+        .filter(|l| !l.starts_with("output_epoch"))
+        .map(|l| match l.strip_prefix("key = \"") {
+            Some(rest) => format!("key = \"{}\"\n", "0".repeat(rest.len() - 1)),
+            None => format!("{l}\n"),
+        })
+        .collect();
+    assert_ne!(older, text);
+    for flag in ["--check", "--frozen"] {
+        std::fs::write(lock_path(root), &older).unwrap();
+        let stderr = build_expect(root, &[flag], 7);
+        let lines: Vec<&str> = stderr.lines().collect();
+        let notes: Vec<usize> = (0..lines.len())
+            .filter(|&i| lines[i].starts_with(NOTE))
+            .collect();
+        assert_eq!(
+            notes.len(),
+            1,
+            "exactly one note line with {flag}: {stderr}"
+        );
+        assert!(lines[notes[0]].contains("output epoch 0 → 1"), "{stderr}");
+        let drifts: Vec<usize> = (0..lines.len())
+            .filter(|&i| lines[i].starts_with("drift: "))
+            .collect();
+        assert_eq!(drifts.len(), 2, "two outputs drift with {flag}: {stderr}");
+        assert!(
+            drifts.iter().all(|&d| notes[0] < d),
+            "the note comes before every drift line: {stderr}"
+        );
+    }
+
+    // 4. Only `target` differs: nothing to name.
+    let target = read_lock(root).env.target;
+    std::fs::write(
+        lock_path(root),
+        text.replace(&target, "foreignarch-foreignos"),
+    )
+    .unwrap();
+    let stderr = build_expect(root, &["--check"], 0);
+    assert!(
+        !stderr.contains("note: the lockfile was written"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn check_prints_no_note_when_the_env_differs_but_nothing_drifted() {
+    let dir = project();
+    let root = dir.path();
+
+    // A lockfile whose only difference from a fresh one is a missing
+    // `output_epoch`: every key is still the one this binary computes.
+    build_expect(root, &[], 0);
+    let text = read_lock_text(root);
+    let without_epoch: String = text
+        .lines()
+        .filter(|l| !l.starts_with("output_epoch"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_ne!(without_epoch, text, "the edit must remove the epoch line");
+    std::fs::write(lock_path(root), &without_epoch).unwrap();
+
+    let stderr = build_expect(root, &["--check"], 0);
+    assert!(
+        !stderr.contains("note:"),
+        "no note when no output drifted: {stderr}"
+    );
+    assert!(
+        stderr.contains("is up to date"),
+        "the lockfile reads as up to date: {stderr}"
+    );
+}

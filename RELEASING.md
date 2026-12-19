@@ -72,6 +72,7 @@ or delegate them.
 
 1. **Update `Cargo.toml`** — bump `version` to the new `MAJOR.MINOR.PATCH`. (Or run
    `just release X.Y.Z`, which also refreshes `Cargo.lock` and runs the guards below.)
+   `OUTPUT_EPOCH` (`src/build/cache.rs`) is never reset at a release; leave it as it is.
 
 2. **Update `CHANGELOG.md`** — move the contents of `## [Unreleased]` into a new
    dated version section:
