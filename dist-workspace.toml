@@ -12,6 +12,12 @@ ci = "github"
 installers = ["shell", "powershell", "homebrew"]
 tap = "jysf/homebrew-tap"
 publish-jobs = ["homebrew", "./publish-crates", "./publish-npm"]
+# Two checks that stand between a tag and `host`. The release gate runs before any build
+# output is used and refuses a commit that is not on main or whose CI did not pass every
+# job; the archive smoke runs after the builds and unpacks and runs each archive on its own
+# OS and arch. `host` needs both, so a refusal publishes nothing.
+local-artifacts-jobs = ["./release-gate"]
+global-artifacts-jobs = ["./release-smoke"]
 targets = [
   "aarch64-apple-darwin",
   "x86_64-apple-darwin",
@@ -30,5 +36,7 @@ aarch64-apple-darwin = "macos-15"
 # CARGO_REGISTRY_TOKEN. dist's default grants id-token + packages and no contents,
 # which a called workflow cannot raise.
 [dist.github-custom-job-permissions]
+"release-gate" = { contents = "read", actions = "read" }
+"release-smoke" = { contents = "read" }
 "publish-crates" = { contents = "read" }
 "publish-npm" = { contents = "read", id-token = "write" }

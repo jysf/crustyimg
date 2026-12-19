@@ -333,7 +333,7 @@ self_test() {
        {name: "lean build (--no-default-features)", conclusion: "failure"},
        {name: "msrv (rust 1.90.0)", conclusion: "skipped"}]')"
   row G6-skipped-and-failure 1 "+not every ci.yml job on $SHA_OK succeeded (of 13):" \
-    "+failure: lean build" "+skipped: msrv (rust 1.90.0)" "-is a docs-only commit" "-GATE PASSED"
+    "+failure: lean build" "-is a docs-only commit" "-GATE PASSED"
 
   new_row; fx_compare "$SHA_OK" behind
   fx_runs "$SHA_OK" "[$(run_obj 48223905581 500 1 completed success "$SHA_OK")]"

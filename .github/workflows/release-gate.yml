@@ -1,0 +1,37 @@
+name: release-gate
+# Called by release.yml (custom-release-gate) on every tag push, beside the four builds,
+# and stops `host`, and through it every publish, when it refuses (DEC-111).
+#
+# It refuses a tag whose commit is not on main, or whose newest ci.yml run on main did
+# not pass every job. On a pull request (only when pr-run-mode is "upload") it judges
+# nothing and proves the token can make the two reads a tag push needs.
+#
+# This job must never skip itself: `host` reads a skipped job as passing. So no job and
+# no step here may have an `if:` or `continue-on-error`, the trigger is workflow_call
+# only, and no secret is read. scripts/check-release-pipeline.sh (C9) enforces all of it.
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-22.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Gate self-test
+        run: scripts/release-gate.sh --self-test
+      - name: The tagged commit is on main and its ci.yml run passed every job
+        run: scripts/release-gate.sh
+        env:
+          GH_TOKEN: ${{ github.token }}

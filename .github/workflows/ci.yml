@@ -37,7 +37,7 @@ jobs:
       code: ${{ steps.filter.outputs.code }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: Classify changed paths
@@ -83,7 +83,7 @@ jobs:
     name: ddphotos page parity (native vs wasm)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Runner CPU
         run: |
           grep -m1 'model name' /proc/cpuinfo
@@ -94,7 +94,7 @@ jobs:
           components: clippy
       - uses: taiki-e/install-action@just
       - uses: taiki-e/install-action@wasm-pack # as pages.yml; wasm-pack fetches wasm-bindgen from Cargo.lock
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - uses: Swatinem/rust-cache@v2
@@ -136,7 +136,7 @@ jobs:
     name: wasm round-trip tests (Node)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -205,7 +205,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           # One parent is enough for the pull request's merge commit; the step
           # below fetches a push's previous commit itself.
@@ -293,7 +293,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: "cargo-deny (supply-chain: advisories + bans + sources + licenses, DEC-037/DEC-018)"
         uses: EmbarkStudios/cargo-deny-action@v2
@@ -307,7 +307,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install stable toolchain (clippy)
         uses: dtolnay/rust-toolchain@stable
@@ -351,7 +351,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install stable toolchain (clippy)
         uses: dtolnay/rust-toolchain@stable
@@ -390,7 +390,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install stable toolchain (clippy)
         uses: dtolnay/rust-toolchain@stable
@@ -422,7 +422,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install Rust 1.90.0 toolchain
         uses: dtolnay/rust-toolchain@1.90.0
@@ -438,7 +438,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: cost-audit (shipped specs have build/verify cost; AGENTS §4)
         run: ./scripts/cost-audit.sh
@@ -448,7 +448,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       # Strict-parse every YAML front-matter block so a malformed one fails fast
       # here instead of being silently dropped by a strict-YAML consumer. Ruby
