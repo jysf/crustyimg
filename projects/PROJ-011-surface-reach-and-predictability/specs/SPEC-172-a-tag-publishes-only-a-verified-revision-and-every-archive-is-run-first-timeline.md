@@ -18,5 +18,10 @@ Cycle prompts live in `prompts/SPEC-172-<cycle>.md`.
 - [x] **build** (`prompts/SPEC-172-build.md`, Sonnet, 2026-12-19) — draft PR #294, code at c5d14d14, CI green
   (dry-run job ran gate 27 rows, smoke 19, PNG 9, pipeline 9 checks, all 0 failed, first Linux run). Every harness
   red against an always-pass stub first; all GM/SM/PNG/NC-pipe/NC-C8/NC-C9 mutants matched the spec's red sets.
-- [ ] **verify** (`prompts/SPEC-172-verify.md`; scratch `pr-run-mode = "upload"` PR stacked on the feature branch; then the maintainer's branch tag, AC-23)
+- [x] **verify** (`prompts/SPEC-172-verify.md`, Opus, 2026-12-19) — PUNCH LIST at 4d7f9258, no claim items. Scratch
+  upload PR #295 (base = feature branch) ran all four smoke legs `SMOKE OK` on their own runners and the gate's PR
+  path (`nothing decided`, token reads ok); closed. Punch: exact C9 match on the smoke step (`|| true` passed), three
+  `(DEC-111)` comment ids, the checklist's branch name; plus four maintainer-chosen rows killing surviving mutants.
+- [ ] **punch list** (`prompts/SPEC-172-punchlist.md`, Sonnet; no re-verify)
+- [ ] **branch tag** (AC-23, maintainer, on the punch list's head, before merge)
 - [ ] **ship**
