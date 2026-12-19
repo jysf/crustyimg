@@ -54,6 +54,17 @@ cost:
         cache_read: 5693146
       estimated_usd: 5.04
       note: "measured after the frame push from the session JSONL plus one web-fetch subagent, deduped by message.id (max output_tokens); 47 main messages (Opus) + 4 subagent messages (Haiku, priced $1/$5); Opus $5/$25, cache_creation x1.25, cache_read x0.10; excludes this cost commit's own turn"
+    - cycle: design
+      agent: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 12272428
+      tokens_breakdown:
+        input: 136
+        output: 103958
+        cache_creation: 250581
+        cache_read: 11917753
+      estimated_usd: 10.12
+      note: "measured after the design push from the session JSONL, deduped by message.id (max output_tokens); 68 messages, all Opus, no subagents; Opus $5/$25, cache_creation x1.25, cache_read x0.10; excludes this cost commit's own turn"
   totals:
     tokens_total: 0
     estimated_usd: 0
