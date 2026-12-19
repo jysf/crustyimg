@@ -703,14 +703,15 @@ message says nothing is published.
     `generate --check` passes and whose `plan` adds `--allow-dirty`, i.e. as if dist itself had generated
     `host` without the clause: `ok` C1–C7, `FAIL C8: host.if lacks (needs.custom-release-gate.result == 'skipped' || needs.custom-release-gate.result == 'success')`,
     `ok C9`, `9 checks, 1 failed`. The same stand-in on the unedited copy: `9 checks, 0 failed`;
-  - **NC-C9a–g**, one edit each, each `9 checks, 1 failed` with only C9 red:
+  - **NC-C9a–h**, one edit each, each `9 checks, 1 failed` with only C9 red:
     a. `if:` on the gate job → `can skip or swallow a failure: gate.if`;
     b. `continue-on-error: true` on the smoke step → `smoke.steps[4].continue-on-error`;
     c. the `x86_64-apple-darwin` leg removed → `legs are [aarch64…, x86_64-pc-windows-msvc…, x86_64-unknown-linux-gnu…]`;
     d. `scripts/release-gate.sh || true` → `has no step that runs exactly 'scripts/release-gate.sh'`;
     e. `GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}` → `release-gate.yml names a secret`;
     f. a `push:` trigger added → `triggers are [push,workflow_call]`;
-    g. `if: always()` on the download step → `smoke.steps[2].if`.
+    g. `if: always()` on the download step → `smoke.steps[2].if`;
+    h. `|| true` appended to the smoke's run step → `has no step that runs exactly 'scripts/release-smoke.sh "${{ matrix.target }}" smoke-in smoke-in/plan.json'`.
 
 ### Node-20 targets (read with `gh api`, GETs only, 2026-12-19)
 
@@ -742,14 +743,15 @@ message says nothing is published.
 **The gate's predicate, one clause at a time, each with an input that passes every other clause:**
 - event: tag push G1; `pull_request` G20 and G20b; branch push G22; `workflow_dispatch` G23;
 - ref against event: a `pull_request` with a tag ref G21;
-- SHA format G19; repository format **G24** (to add at build: `GITHUB_REPOSITORY=bad` → `is not owner/name`);
+- SHA format G19; repository format **G24** (added at build: `GITHUB_REPOSITORY=bad` → `is not owner/name`);
 - compare: `identical` G2, `behind` G1, `ahead` G12a, `diverged` G12b, unreadable G18;
 - run filter: G11, which holds one run failing each of the three filter clauses;
 - newest run G16a and G16b (both list orders); none G10;
 - status G9; conclusion G3 (`failure`) and G8 (`cancelled`);
 - latest attempt G14 (and G15 for attempt 1 alone); the job count G17 (paging) and G7 (zero);
 - jobs: one failure G4, skipped only G5, skipped plus a failure G6;
-- both refusals at once G13; the token probe G20b.
+- both refusals at once G13; the token probe G20b;
+- a tag-shaped ref on a branch push G25 (both halves of the tag check must hold).
 
 **Between steps:** none. The gate is one stateless read. The next observer is `host`, which reads only
 the gate job's result. A `ci.yml` re-run or a `main` force-push after the gate has passed is not seen:
@@ -761,11 +763,11 @@ a snapshot by design. Force-push is branch protection's job and the maintainer's
   S10d, a sibling in the folder S9;
 - binary missing S12; version from a tag S1/S3, from a PR S4/S5, refused S13a/S13b; convert exits non-zero
   S8; output not a PNG S6, the wrong size S7; no Python S11;
-- fixture missing **S14** (to add: run from a folder without `tests/fixtures/avif/photo_128.avif` →
-  `fixture … is missing`); no `jq` **S15** (to add). Neither is driven yet.
+- fixture missing **S14** (added at build: run from a folder without `tests/fixtures/avif/photo_128.avif` →
+  `fixture … is missing`); no `jq` **S15** (added at build); a checksum entry for the same target **S16**.
 
-**The PNG checker:** P1–P9 cover the signature, CRC, size, truncation, trailing bytes, IDAT length and
-an empty file. Each is one condition.
+**The PNG checker:** P1–P10 cover the signature, CRC, size, truncation, trailing bytes, IDAT length, an
+empty file and a missing IEND. Each is one condition.
 
 **Fails closed: every refusal row asserts the user-visible line and the exit, and that `GATE PASSED`
 (or `SMOKE OK`) is absent.** "Must not refuse" rows sit next to them: G1, G2 and G14 for the gate,
@@ -817,8 +819,8 @@ Each names its surface.
       `owner/name`, a branch push, any event other than a tag push or a pull request, and a
       `pull_request` whose ref is not `refs/pull/*` are refused, exit 1. A pull request exits 0 after
       both token reads succeed, prints `GATE: pull request, nothing decided.` and never `GATE PASSED`;
-      a failed read on a pull request exits 1. (G19–G24)
-- [x] **AC-8 (gate script, self-test):** `scripts/release-gate.sh --self-test` runs G1–G24 on fixture
+      a failed read on a pull request exits 1. (G19–G25)
+- [x] **AC-8 (gate script, self-test):** `scripts/release-gate.sh --self-test` runs G1–G25 on fixture
       JSON with no network and exits 0. Its summary is `N rows, 0 failed`.
 - [x] **AC-9 (smoke script, pass):** with the target's archive and the manifest,
       `scripts/release-smoke.sh` exits 0 and prints `SMOKE OK: <target>, <archive>, crustyimg <version>`
@@ -833,15 +835,15 @@ Each names its surface.
       PNG of the wrong size each fail, exit 1. (S6, S7, S8)
 - [x] **AC-13 (smoke script, tools):** no Python 3.8+ on `PATH`, no `jq`, and a missing fixture each fail
       loudly, exit 1, never skipped. (S11, S14, S15)
-- [x] **AC-14 (smoke script, self-test):** `scripts/release-smoke.sh --self-test` runs S1–S15 with stand-in
+- [x] **AC-14 (smoke script, self-test):** `scripts/release-smoke.sh --self-test` runs S1–S16 with stand-in
       binaries and exits 0 (Unix only).
 - [x] **AC-15 (PNG checker):** `scripts/png-check.py <file> <w> <h>` exits 0 on a whole PNG of that size,
-      1 on each defect P3–P9 with its message, and 2 on usage; `--self-test` runs P1–P9 and exits 0.
+      1 on each defect P3–P10 with its message, and 2 on usage; `--self-test` runs P1–P10 and exits 0.
 - [x] **AC-16 (`check-release-pipeline.sh`, C3):** C3 expects both new jobs and the four changed `needs`
       lists, and is red when the hooks are removed (NC-pipe).
 - [x] **AC-17 (`check-release-pipeline.sh`, C8):** C8 is red when `host.if` lacks either new job's clause
       (NC-C8, with C1–C7 `ok`), or when either caller job's `uses` or `permissions` differ.
-- [x] **AC-18 (`check-release-pipeline.sh`, C9):** C9 is red for each of NC-C9a–g.
+- [x] **AC-18 (`check-release-pipeline.sh`, C9):** C9 is red for each of NC-C9a–h.
 - [x] **AC-19 (generated `release.yml` and `dist-workspace.toml`):** `release.yml` is exactly
       `dist generate --mode=ci`'s output from the new `dist-workspace.toml` (C1), and
       `scripts/check-release-pipeline.sh` prints `9 checks, 0 failed`.
@@ -875,8 +877,8 @@ exits 2 (no such file), and the new `check-release-pipeline.sh` against `main`'s
   - `G2-identical-passes`: compare `identical` → exit 0 (GM6, which drops `identical`, turns it red).
   - `G3-run-failure`: run 47245572013 `failure` → `concluded failure, not success`.
   - `G4-one-job-failure`: run `success`, one job `failure` → `failure: ddphotos page parity (native vs wasm)`.
-  - `G5-skipped-only`: the docs-only message (GM3, which counts `skipped` as success, turns only this row red).
-  - `G6-skipped-and-failure`: `not every ci.yml job`, `failure: lean`.
+  - `G5-skipped-only`: the docs-only message (GM3, which counts `skipped` as success, turns this row red).
+  - `G6-skipped-and-failure`: `not every ci.yml job`, `skipped: wasm round-trip tests (Node)`, `failure: lean` (GM3 turns it red too: the skipped line vanishes).
   - `G7-zero-jobs`: run `success`, 0 jobs → `has no jobs, so nothing was tested` (GM4).
   - `G8-cancelled`: run 48223905581 → `concluded cancelled, not success`.
   - `G9-in-progress`: `in_progress` → `Wait for it to finish, then use Re-run failed jobs`.
@@ -894,6 +896,7 @@ exits 2 (no such file), and the new `check-release-pipeline.sh` against `main`'s
   - `G20b-pr-token-cannot-read`: exit 1, `cannot read the compare API`, `needs actions: read`.
   - `G21-pr-with-tag-ref`, `G22-branch-push`, `G23-dispatch`: exit 1 with their lines.
   - `G24-bad-repository` (new at build): `is not owner/name`.
+  - `G25-tag-ref-on-branch-push` (punch list): `push`, `refs/tags/v0.9.0`, ref type `branch` → exit 1, `a push to refs/tags/v0.9.0 is not a tag push`, no `GATE PASSED`. The `||` → `&&` mutant of the tag check turns only this row red.
   - The summary: `N rows, 0 failed`; any row failing prints the row's output indented.
 - **`scripts/release-smoke.sh --self-test`.** Stand-in binaries are `/bin/sh` scripts packed with Python;
   the PNGs come from `png-check.py`'s own `make_png`. **Driven RED first:** an always-OK smoke turned 16
@@ -904,11 +907,12 @@ exits 2 (no such file), and the new `check-release-pipeline.sh` against `main`'s
     `S6-output-not-png`, `S7-output-wrong-size`, `S8-convert-fails`, `S9-sibling-not-used`,
     `S10a-target-not-in-plan`, `S10b-two-archives`, `S10c-archive-absent`, `S10d-installer-ignored`,
     `S11-no-python`, `S12-binary-missing`, `S13a-branch-push`, `S13b-dispatch` (driven, 17/17 green);
-    `S14-fixture-missing` and `S15-no-jq` (new at build).
+    `S14-fixture-missing` and `S15-no-jq` (new at build);
+    `S16-checksum-ignored` (punch list): the manifest also lists a checksum with `target_triples == [target]`, as `dist plan` does → exit 0, `SMOKE OK` on the right archive. Dropping the `executable-zip` clause turns only this row red (two entries).
 - **`python3 scripts/png-check.py --self-test`:** `P1-valid`, `P2-rgba`, `P3-not-png`, `P4-bad-crc`,
   `P5-wrong-size`, `P6-truncated`, `P7-trailing`, `P8-short-idat` (127 rows under a 128-row IHDR:
-  `IDAT inflates to 48895 bytes, expected 49280`), `P9-empty`. Driven: 9/9 green; each of five mutants
-  (no signature, CRC, size, trailing-bytes or inflate-length check) turned exactly its row red.
+  `IDAT inflates to 48895 bytes, expected 49280`), `P9-empty`, `P10-no-iend` (punch list: a valid PNG cut before IEND, `good[:-12]` → `truncated: no IEND chunk`). Driven: 10/10 green; each of six mutants
+  (no signature, CRC, size, trailing-bytes, inflate-length or no-IEND check) turned exactly its row red.
 - **`scripts/check-release-pipeline.sh`:** the C3/C8/C9 output on `main` above, then `9 checks, 0 failed`
   on the build's tree.
 
@@ -919,7 +923,7 @@ exits 2 (no such file), and the new `check-release-pipeline.sh` against `main`'s
     `ahead` admitted; `identical` dropped; PR end line dropped). Each red set must match the rows named
     above, read off one full self-test run, with `cmp` showing the copy differs;
   - SM1 and SM2 on the smoke; the five PNG mutants;
-  - NC-pipe, NC-C8 (both forms) and NC-C9a–g on `check-release-pipeline.sh`.
+  - NC-pipe, NC-C8 (both forms) and NC-C9a–h on `check-release-pipeline.sh`.
 - **Verify** re-drives NC-pipe, NC-C8 (stand-in form) and three of NC-C9 of its choosing, plus GM1, GM3
   and SM1, on its own scratch copies. It drives **NC-B2c**, the scratch upload PR (below).
 - **The maintainer** drives the branch tag (NC-B1, end to end). Nobody in design or build pushes a tag.
@@ -938,7 +942,7 @@ exits 2 (no such file), and the new `check-release-pipeline.sh` against `main`'s
   PR only. **It cannot prove** that `host` is stopped (`host` never runs on a PR), or the tag-push
   branch of either script.
 - **The branch-tag checklist (ruling 3), final form, maintainer-driven, before merge:**
-  1. `git fetch origin && git switch -c gate-check origin/feat/spec-172-<slug>` (the feature branch, with
+  1. `git fetch origin && git switch -c gate-check origin/feat/spec-172-release-gate` (the feature branch, with
      the new `release.yml`).
   2. Set the version: `sed -i '' 's/^version = ".*"/version = "0.0.0-gate.1"/' Cargo.toml && cargo update -p crustyimg --offline`
      (on Linux, `sed -i` without `''`). Driven on a scratch copy of `main`: `Downgrading crustyimg v0.8.2 … -> v0.0.0-gate.1`,
@@ -1117,9 +1121,9 @@ convert in the smoke, the archives' `.sha256` check, a `macos-26-intel` leg, `ch
 - **New decisions emitted:**
   - none (DEC-111 amended: rule 1, new rule 5, context, consequences, validation, `affected_scope`)
 - **Files this diff touches:**
-  - `scripts/release-gate.sh` (new) — the gate and its 27-row self-test
-  - `scripts/release-smoke.sh` (new) — the archive smoke and its 19-row self-test
-  - `scripts/png-check.py` (new) — stdlib PNG reader and its 9-row self-test
+  - `scripts/release-gate.sh` (new) — the gate and its 28-row self-test
+  - `scripts/release-smoke.sh` (new) — the archive smoke and its 20-row self-test
+  - `scripts/png-check.py` (new) — stdlib PNG reader and its 10-row self-test
   - `.github/workflows/release-gate.yml` (new) — `workflow_call`, one job, no `if:`
   - `.github/workflows/release-smoke.yml` (new) — `workflow_call`, four legs
   - `dist-workspace.toml` — two hook keys, two permission entries, a comment
@@ -1140,7 +1144,7 @@ convert in the smoke, the archives' `.sha256` check, a `macos-26-intel` leg, `ch
   - Overlap re-check 2026-12-19 10:50 PST: `git branch -r` diffed against `origin/main`; only the four stale SPEC-171 and SPEC-169 branches the spec lists touch these files. Nothing missed; open PRs: only #293, prompt files.
   - Branch-tag checklist, first line with the real name: `git fetch origin && git switch -c gate-check origin/feat/spec-172-release-gate`.
 - **Deviations from spec:**
-  - none. Two small choices inside the spec's text: the PNG message for a bad signature is `not a PNG (bad signature)`, and G6 does not assert a `skipped:` line so GM3's red set is G5 alone, as the spec says.
+  - none. Two small choices inside the spec's text: the PNG message for a bad signature is `not a PNG (bad signature)`, and G6 did not assert a `skipped:` line, so GM3's red set was G5 alone; the punch list restored the line, so it is G5 and G6.
 - **Follow-up work identified:**
   - none. The Windows env-var size for `inputs.plan` is about 14 KB against a 32 KB limit; the scratch upload PR proves it.
 
