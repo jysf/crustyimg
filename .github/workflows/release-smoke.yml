@@ -1,0 +1,57 @@
+name: release-smoke
+# Called by release.yml (custom-release-smoke) after the four builds and before `host`.
+# Each leg downloads ITS OWN target's archive, unpacks it on a runner of that OS and
+# arch, and runs it: `--version` must equal the version being released, and one convert
+# must write a PNG that scripts/png-check.py decodes.
+#
+# A leg that cannot run its archive fails the job, and `host` never runs. These jobs
+# must never skip themselves, because `host` reads a skipped job as passing. So no job
+# and no step here may have an `if:` or `continue-on-error`, the trigger is workflow_call
+# only, no secret is read, and the four legs are pinned to the runners the builds use.
+# scripts/check-release-pipeline.sh (C9) enforces all of it.
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: smoke (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+          - target: x86_64-pc-windows-msvc
+            runner: windows-2022
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v8
+        with:
+          name: artifacts-build-local-${{ matrix.target }}
+          path: smoke-in
+      - name: Write the release manifest
+        env:
+          PLAN: ${{ inputs.plan }}
+        run: printf '%s' "$PLAN" > smoke-in/plan.json
+      - name: Unpack the archive and run it
+        run: scripts/release-smoke.sh "${{ matrix.target }}" smoke-in smoke-in/plan.json

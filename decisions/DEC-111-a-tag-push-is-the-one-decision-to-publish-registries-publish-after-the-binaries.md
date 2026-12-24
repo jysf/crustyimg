@@ -29,6 +29,11 @@ affected_scope:
   - .github/workflows/publish-crates.yml
   - scripts/release-publish-guard.sh
   - scripts/check-release-pipeline.sh
+  - scripts/release-gate.sh
+  - scripts/release-smoke.sh
+  - scripts/png-check.py
+  - .github/workflows/release-gate.yml
+  - .github/workflows/release-smoke.yml
   - RELEASING.md
   - justfile
 
@@ -56,12 +61,14 @@ No agent, and no recipe run outside that tag-triggered workflow, runs `npm publi
 `cargo publish`. The maintainer's hand path (`just wasm-npm-publish`, `cargo publish --locked`) is
 a documented **recovery step**, not a channel.
 
-The rule has four parts:
+The rule has five parts:
 
-1. **Order.** `plan` → four `build-local-artifacts` + `build-global-artifacts` → `host` (creates
-   the GitHub Release) → in parallel `publish-homebrew-formula`, `custom-publish-crates`,
-   `custom-publish-npm` → `announce`. A failed build means `host` never runs, so **nothing**
-   publishes.
+1. **Order.** `plan` → the release gate (`custom-release-gate`) beside the four
+   `build-local-artifacts` → `build-global-artifacts` and the archive smoke
+   (`custom-release-smoke`, one leg per target) → `host` (creates the GitHub Release) → in
+   parallel `publish-homebrew-formula`, `custom-publish-crates`, `custom-publish-npm` →
+   `announce`. A failed build, a refused gate or a failed smoke means `host` never runs, so
+   **nothing** publishes.
 2. **Guards before any publish** (`scripts/release-publish-guard.sh`): the tag is
    `vMAJOR.MINOR.PATCH` with no prerelease suffix, it equals `Cargo.toml`'s version, and the
    tracked tree is clean. Then it asks the registry whether that exact version already exists.
@@ -75,6 +82,16 @@ The rule has four parts:
    on 2026-11-02. `dist-workspace.toml` overrides it to `macos-15` through
    `[dist.github-custom-runners]` (this extends DEC-040's config). `scripts/check-release-pipeline.sh`
    asserts the full runner map.
+5. **A tag publishes only a verified commit, and only archives that ran.** The gate
+   (`scripts/release-gate.sh`, cargo-dist's `local-artifacts-jobs` hook) refuses unless the tagged
+   commit is `main`'s tip or behind it, and the newest `ci.yml` push run on `main` for that commit
+   completed `success` with at least one job and every job of its latest attempt `success`. A skipped
+   job is not a success, so a later docs-only commit cannot be tagged: tag the release commit itself.
+   The gate never waits; a run still in progress is a refusal, cleared by *Re-run failed jobs*. The
+   smoke (`scripts/release-smoke.sh`, the `global-artifacts-jobs` hook) unpacks each of the four
+   archives on a runner of its own OS and arch, compares `--version` with the tag exactly, and converts
+   an AVIF fixture to a PNG that `scripts/png-check.py` decodes. `host` treats a skipped job as passing,
+   so neither workflow may hold an `if:` or `continue-on-error`.
 
 ## Context
 
@@ -87,6 +104,11 @@ The rule has four parts:
 
 If the build had been broken instead of browned out, both registries would hold a 0.8.2 that never
 got binaries. A registry version cannot be published twice.
+
+The 2026-12-12 external review (E12) found two more gaps: a tag published whatever commit it
+named, with or without CI, and the archives it shipped were built but never run by any job.
+cargo-dist's `plan-jobs` hook cannot stop `host`, so the gate sits in `local-artifacts-jobs` and
+the smoke in `global-artifacts-jobs`, the only hooks `host` waits on (SPEC-172).
 
 DEC-041 put crates.io in a separate workflow because cargo-dist has no built-in crates.io job. A
 **custom** publish job needs no built-in: `publish-jobs = ["./publish-crates"]` makes
@@ -122,6 +144,8 @@ hand step is what produced the partial release. The guard chain DEC-066/DEC-067 
   commit atomically. If `host` passes and one publish job fails, the Release, Homebrew and the
   other registry are out, `announce` skips, and "Re-run failed jobs" closes the gap. The OIDC
   exchange and the real publishes are proven only by the first real tag.
+- **Negative:** A release now needs the release commit's `ci.yml` run to have finished green
+  before the tag is pushed, about 12 minutes after the push to `main`.
 - **Neutral:** `release.yml` stays generated; edit `dist-workspace.toml` and run
   `dist generate --mode=ci`. The npm trusted-publisher setting names **`release.yml`** (the
   *calling* workflow), not `publish-npm.yml`.
@@ -139,14 +163,15 @@ hand step is what produced the partial release. The guard chain DEC-066/DEC-067 
 Right if: the first tag after SPEC-144 publishes crates.io and npm from CI after the Release
 exists, with no hand step, and a re-run of an already-published job exits green with its SKIP
 line. `scripts/check-release-pipeline.sh` and `scripts/release-publish-guard.sh --self-test`
-stay green.
+stay green. `check-release-pipeline.sh` C8 and C9, and the three self-tests, stay green; the
+branch-tag control (`v0.0.0-gate.1` on a branch commit) is refused with nothing published.
 
 Revisit if: cargo-dist gains native crates.io/npm jobs; crates.io trusted publishing lands
 (STAGE-054); or `ubuntu-22.04` retirement (2027-04-17) moves the pipeline's runners.
 
 ## References
 
-- Specs: SPEC-144 (this), SPEC-042 (Homebrew + crates.io), SPEC-075/SPEC-076 (the npm package and
+- Specs: SPEC-144 (this; SPEC-172 adds rule 5), SPEC-042 (Homebrew + crates.io), SPEC-075/SPEC-076 (the npm package and
   its hand publish)
 - Decisions: DEC-040, DEC-041, DEC-052 (release artifacts build default features), DEC-066 (the
   wasm size profile the npm publish routes through), DEC-067

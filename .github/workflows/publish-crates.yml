@@ -21,6 +21,11 @@ on:
       - "Cargo.lock"
       - "scripts/release-publish-guard.sh"
       - "scripts/check-release-pipeline.sh"
+      - ".github/workflows/release-gate.yml"
+      - ".github/workflows/release-smoke.yml"
+      - "scripts/release-gate.sh"
+      - "scripts/release-smoke.sh"
+      - "scripts/png-check.py"
 
 permissions:
   contents: read
@@ -80,5 +85,11 @@ jobs:
         run: scripts/check-release-pipeline.sh
       - name: Publish guard self-test
         run: scripts/release-publish-guard.sh --self-test
+      - name: Release gate self-test
+        run: scripts/release-gate.sh --self-test
+      - name: Archive smoke self-test
+        run: scripts/release-smoke.sh --self-test
+      - name: PNG checker self-test
+        run: python3 scripts/png-check.py --self-test
       - name: cargo publish --dry-run
         run: cargo publish --dry-run --locked

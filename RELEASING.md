@@ -30,7 +30,8 @@ and the GitHub Release exists, the same workflow run publishes, in parallel:
 - **crates.io** (`custom-publish-crates`, `cargo publish --locked`);
 - **npm** `crustyimg-wasm` (`custom-publish-npm`, `just wasm-npm-publish` by trusted publishing).
 
-If any build fails, nothing publishes. A prerelease tag (`v0.9.0-rc.1`) creates a GitHub
+If any build fails, the release gate refuses the tag, or an archive fails its smoke test,
+nothing publishes. A prerelease tag (`v0.9.0-rc.1`) creates a GitHub
 prerelease and publishes nowhere else.
 
 ## One-time setup (done — kept for reference) — **[MAINTAINER-AUTHORIZED]**
@@ -115,6 +116,10 @@ or delegate them.
    cargo deny check                    # supply-chain gate
    ```
 
+   CI enforces this too: the Release run's `custom-release-gate` job refuses a tag whose
+   commit is not on `main`, or whose `ci.yml` run on `main` did not pass every job. Run the
+   suite here anyway; it fails sooner.
+
 5. **Commit the release** — stage `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, and the skill if it changed;
    commit with a message like:
    ```
@@ -131,9 +136,14 @@ or delegate them.
    ```
    git push origin vX.Y.Z
    ```
-   This single push fires all four channels, in this order: the builds (four targets) → `host`
-   creates the **GitHub Release** → **Homebrew**, **crates.io** and **npm** in parallel →
-   `announce`. Watch it on the Actions page (workflow **Release**). Confirm the one-time setup
+   Push the tag only after the release commit's `ci.yml` run on `main` has finished green. The
+   release commit changes `Cargo.toml`, so every job runs. Tag the release commit itself, not a
+   later docs-only commit: `ci.yml` skips jobs on a docs-only commit, and the gate refuses it.
+
+   This single push fires all four channels, in this order: the release gate and the builds
+   (four targets) → the archive smoke test (each archive unpacked and run on its own OS and
+   arch) → `host` creates the **GitHub Release** → **Homebrew**, **crates.io** and **npm** in
+   parallel → `announce`. Watch it on the Actions page (workflow **Release**). Confirm the one-time setup
    above first.
 
 8. **Verify the channels.** When the Release run is green: the GitHub Release has its artifacts
@@ -145,6 +155,14 @@ or delegate them.
    `SKIP: … already on …` and passes. If the registry could not be asked, the job fails with
    `COULD NOT ASK …` and publishes nothing; re-run it later. A failed *build* publishes nothing at
    all. Re-run it the same way.
+
+   **If `custom-release-gate` fails**, nothing was published. Read its `GATE REFUSED` lines. If
+   the commit's `ci.yml` run was still running, wait for it to finish, then click **Re-run
+   failed jobs**; the builds that passed are kept. If the commit is not on `main`, or its run
+   failed or skipped jobs, delete the tag (`git push origin :refs/tags/vX.Y.Z`) and tag the
+   right commit. **If `custom-release-smoke` fails**, nothing was published either: a
+   `SMOKE FAIL` line means that target's archive does not run, so fix it and cut a new version.
+   Re-run only if the log shows a runner fault, not a `SMOKE FAIL` line.
 
    **Hand fallback (recovery only, [MAINTAINER-AUTHORIZED], irreversible).** Use it only when a
    re-run cannot succeed, for example a revoked token or a broken npm trusted-publisher setting.
@@ -163,7 +181,8 @@ dry runs. Only a real tag proves the npm OIDC exchange and the two real publishe
       **`release.yml`**). Item 4 ("disallow tokens") is **not** done yet.
 - [ ] Before tagging: `npm whoami` works on your machine, so the hand fallback is ready.
 - [ ] After pushing the tag, in the Release run: four `build-local-artifacts` jobs green
-      (Apple Silicon on `macos-15`), then `host`, then `custom-publish-crates / guard` and
+      (Apple Silicon on `macos-15`) and `custom-release-gate` green, then four
+      `custom-release-smoke` legs green, then `host`, then `custom-publish-crates / guard` and
       `custom-publish-npm / guard` print `PUBLISH: …`, then both `… / publish` jobs green.
 - [ ] `npm view crustyimg-wasm@X.Y.Z dist.attestations` shows a provenance attestation (trusted
       publishing adds it).
