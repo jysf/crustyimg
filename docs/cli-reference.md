@@ -445,7 +445,7 @@ loop refreshes outputs; those verify against a pin).
 
 `build` is **incremental**. Before decoding an input it computes a key from everything
 that can change the output — the source's bytes and extension, the resolved recipe, the
-encode quality, and this binary's version and codec features — and looks it up in a
+encode quality, and this binary's version, codec features and output epoch — and looks it up in a
 local content-addressed store at `.crustyimg/cache/` (relative to the working
 directory). On a hit it writes the cached output and skips the decode/pipeline/encode
 entirely; on a miss it does the work and stores the result.
@@ -478,16 +478,16 @@ byte-identical lockfile and a review diff shows only what actually moved.
 `build --check` re-runs the build and compares what it produced against the committed lockfile instead
 of refreshing it. It exits **0** when they agree and **7** on drift, naming each output that moved. It
 **never modifies the lockfile**, but it does write: every output is written again and the cache is
-refilled, as in a plain build, and it compares the bytes this run produced, not the files already on
-disk. A build refused before it starts (exit `2`) writes nothing under `--check` either. `--frozen` and
+refilled, as in a plain build, and it compares the bytes this run wrote (from the cache, or a fresh
+encode), not the files already on disk. A build refused before it starts (exit `2`) writes nothing under `--check` either. `--frozen` and
 `--locked` are aliases (there is no network to lock out). A missing lockfile under these flags is drift,
 not an error.
 
 When the lockfile was written by a different crustyimg version, feature set or output epoch and an
 output drifted, `--check` says so in one line before the drift lines (every output drifts when the
 tool's keys changed): run `crustyimg build`
-once and commit the refreshed lockfile. A crustyimg older than this release refuses a lockfile that
-has `output_epoch` (exit 2), so upgrade a CI's pinned crustyimg together with the lockfile.
+once and commit the refreshed lockfile. A crustyimg that predates `output_epoch` (0.8.2 and earlier) refuses such a
+lockfile under `--check` (exit 2), and its plain `build` rewrites the lockfile without it, so upgrade a CI's pinned crustyimg together with the lockfile.
 
 ```sh
 crustyimg build --check           # the CI gate: exit 7 if the build drifted
@@ -496,9 +496,28 @@ crustyimg build --check --strict  # also fail on cross-environment byte differen
 
 `--strict` without `--check` is refused (exit `2`).
 
+What a passing check proves:
+
+- **Input consistency: yes, with any `--check`.** The inputs, recipes, crustyimg version and features are
+  the ones the lockfile records, so every key matches. This holds whether the cache is full or empty, and
+  on any target.
+- **Existing-output verification: not available yet.** `--check` does not read the output files on disk.
+  It writes them again, so an output that was damaged or edited by hand is replaced and the check still
+  passes.
+- **Independent regeneration: with `--no-cache`.** `build --check --no-cache` encodes every output again
+  and compares the bytes with the lockfile. On the target that wrote the lockfile this is byte identity.
+  On another target a difference is a note, or a failure with `--strict`.
+
+Plain `--check` uses the cache and is the default everywhere: crustyimg does not detect CI. To verify
+bytes in CI, commit a lockfile written on CI's own target and run:
+
+```sh
+crustyimg build --check --no-cache --strict
+```
+
 What counts as drift is the honest part. The **key** is a function of the inputs alone, so
-it reproduces on any machine: if a source, recipe, quality, or the tool version changed, the
-key changes and `--check` fails — always. An **output-hash** difference is judged against
+it reproduces on any machine: if a source, recipe, quality, or the tool's version, features or output
+epoch changed, the key changes and `--check` fails — always. An **output-hash** difference is judged against
 `[env]`: on the *same* `arch-os` it is a real regression (exit 7), on a *different* one it is
 expected encoder variance, reported as a note but not a failure. `--strict` promotes that
 note to a failure, for shops pinned to one toolchain and arch that want byte-identity
