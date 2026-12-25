@@ -101,17 +101,17 @@ cost:
     - cycle: ship
       agent: claude-sonnet-5-6
       interface: claude-code
-      tokens_total: 1454914
+      tokens_total: 2190991
       tokens_breakdown:
-        input: 36
-        output: 17177
-        cache_creation: 92529
-        cache_read: 1345172
-      estimated_usd: 1.01
-      note: "measured after the ship push from the session JSONL deduped by message.id (max output_tokens), the step-0 stop included; 17 messages, all Sonnet at $3/$15, cache_creation x1.25, cache_read x0.10; no subagents; excludes the turns after this measurement"
+        input: 48
+        output: 19038
+        cache_creation: 101312
+        cache_read: 2070593
+      estimated_usd: 1.29
+      note: "measured after the ship push from the session JSONL deduped by message.id (max output_tokens), the step-0 stop included; 23 messages, all Sonnet at $3/$15, cache_creation x1.25, cache_read x0.10; no subagents; excludes the turns after this measurement"
   totals:
-    tokens_total: 41583651
-    estimated_usd: 28.76
+    tokens_total: 42319728
+    estimated_usd: 29.04
     session_count: 6
 ---
 
