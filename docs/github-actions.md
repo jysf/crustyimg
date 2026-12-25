@@ -3,7 +3,7 @@
 This guide sets up crustyimg to check every image in a pull request: it flags a photo that would
 publish where it was taken, a file over your size budget, a photo stored sideways, or a file that
 isn't a readable image. Each problem shows up as a note on the file in the pull request, with the
-command that fixes it.
+command that fixes it when there is one.
 
 Every step below is running in [`jysf/crustyimg-example`](https://github.com/jysf/crustyimg-example),
 a small public site you can copy from. Its

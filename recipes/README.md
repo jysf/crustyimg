@@ -140,7 +140,7 @@ On `apply --recipe` the flags still win, in this order:
 4. otherwise the source's own format.
 
 On `build`, the order is: the extension of the target's `name` (`name = "{stem}.png"` writes
-PNG), then the recipe's `format`, then the source's own format. `build` ignores `--format`.
+PNG), then the recipe's `format`, then the source's own format. `build` refuses `--format` (exit `2`).
 
 `-q` wins over the recipe's `quality`. On a recipe that ends in `optimize`, a `format` pins the
 encode and the automatic choice is skipped. A `version = "1"` recipe that sets either key is
