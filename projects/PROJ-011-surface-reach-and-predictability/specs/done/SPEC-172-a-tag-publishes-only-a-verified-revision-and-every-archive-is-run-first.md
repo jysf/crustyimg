@@ -7,7 +7,7 @@
 task:
   id: SPEC-172
   type: story                      # epic | story | task | bug | chore
-  cycle: verify  # frame | design | build | verify | ship
+  cycle: ship  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: M                    # S | M | L  (L means split it)
@@ -68,18 +68,51 @@ cost:
     - cycle: build
       agent: claude-sonnet-5-5
       interface: claude-code
-      tokens_total: 9542525
+      tokens_total: 10934211
       tokens_breakdown:
-        input: 114
-        output: 77824
-        cache_creation: 206175
-        cache_read: 9258412
-      estimated_usd: 4.72
-      note: "measured after the last code push (c5d14d14) and CI read, before this spec-and-cycle commit, from the session JSONL deduped by message.id (max output_tokens); 55 messages, all Sonnet 5.5 at $3/$15, cache_creation x1.25, cache_read x0.10; no subagents; excludes the final commit's own turns"
+        input: 126
+        output: 84904
+        cache_creation: 211630
+        cache_read: 10637551
+      estimated_usd: 5.26
+      note: "re-measured at ship over the whole session from the session JSONL deduped by message.id (max output_tokens); 61 messages, all Sonnet at $3/$15, cache_creation x1.25, cache_read x0.10; no subagents"
+    - cycle: verify
+      agent: claude-opus-5-5
+      interface: claude-code
+      tokens_total: 8006846
+      tokens_breakdown:
+        input: 106
+        output: 37141
+        cache_creation: 173712
+        cache_read: 7795887
+      estimated_usd: 5.91
+      note: "measured at ship over the whole session from the session JSONL deduped by message.id (max output_tokens); 52 messages, all Opus at $5/$25, cache_creation x1.25, cache_read x0.10; no subagents"
+    - cycle: punchlist
+      agent: claude-sonnet-5-5
+      interface: claude-code
+      tokens_total: 2940669
+      tokens_breakdown:
+        input: 64
+        output: 14541
+        cache_creation: 94528
+        cache_read: 2831536
+      estimated_usd: 1.42
+      note: "measured at ship over the whole session from the session JSONL deduped by message.id (max output_tokens); 31 messages, all Sonnet at $3/$15, cache_creation x1.25, cache_read x0.10; no subagents"
+    - cycle: ship
+      agent: claude-sonnet-5-6
+      interface: claude-code
+      tokens_total: 1454914
+      tokens_breakdown:
+        input: 36
+        output: 17177
+        cache_creation: 92529
+        cache_read: 1345172
+      estimated_usd: 1.01
+      note: "measured after the ship push from the session JSONL deduped by message.id (max output_tokens), the step-0 stop included; 17 messages, all Sonnet at $3/$15, cache_creation x1.25, cache_read x0.10; no subagents; excludes the turns after this measurement"
   totals:
-    tokens_total: 0
-    estimated_usd: 0
-    session_count: 0
+    tokens_total: 41583651
+    estimated_usd: 28.76
+    session_count: 6
 ---
 
 # SPEC-172: A tag publishes only a verified revision, and every archive is run first
@@ -852,13 +885,17 @@ Each names its surface.
 - [x] **AC-21 (CI, Node 20):** no workflow uses `actions/checkout@v4`, `actions/setup-python@v5`,
       `actions/deploy-pages@v4` or `actions/upload-pages-artifact@v3`; the PR's `ci.yml` and `pages.yml`
       runs show no Node-20 deprecation annotation. `ci.yml:209–243` are unchanged.
-- [ ] **AC-22 — verify** (runner-only, scratch upload PR):** on a scratch PR stacked on the feature branch with
+- [x] **AC-22 — verify** (runner-only, scratch upload PR):** on a scratch PR stacked on the feature branch with
       `pr-run-mode = "upload"`, the gate job prints the two token-check lines and
       `GATE: pull request, nothing decided.`, and all four smoke legs print `SMOKE OK` on `macos-15`,
       `macos-15-intel`, `ubuntu-22.04` and `windows-2022`. Verify drives it.
-- [ ] **AC-23 — maintainer** (runner-only, branch tag):** the branch-tag checklist below ends with the gate refused
+      Verify: scratch PR #295 (base = the feature branch), Release run 50530617107; four legs SMOKE OK, gate PR
+      path nothing decided.
+- [x] **AC-23 — maintainer** (runner-only, branch tag):** the branch-tag checklist below ends with the gate refused
       (both lines), `host` and every publish job skipped, and no Release. The maintainer drives it before
       merge.
+      Maintainer, 2026-12-24: tag v0.0.0-gate.1 on eeeeb785, Release run 51674526072; both refusals, host and
+      every publish job skipped, no Release.
 - [x] **AC-24 (docs):** RELEASING.md, DEC-111 and the check script's header carry the text below.
 
 ## Failing Tests
@@ -929,6 +966,12 @@ exits 2 (no such file), and the new `check-release-pipeline.sh` against `main`'s
 - **The maintainer** drives the branch tag (NC-B1, end to end). Nobody in design or build pushes a tag.
 - The frame's NC-B1a–c are now rows G12/G13, G4/G5 and G7/G8/G10. NC-B2a and NC-B2b are S3 and S6/S7,
   plus the real-archive runs above.
+- **C9 matched the smoke step by prefix (`|| true` passed)** (added at ship): fixed by the exact match; NC-C9h
+  turns only C9 red (verify found it, the punch list fixed it).
+- **G25, S16 and P10, and G6's restored line** (added at ship): each red under its own mutant only; GM3 now turns
+  G5 and G6 red (punch list).
+- **NC-B1, end to end** (added at ship): run 51674526072, both refusals, every downstream job skipped, no Release
+  (maintainer, branch tag).
 
 ### The proof plan, for verify
 
@@ -1170,10 +1213,40 @@ Process-focused: how did the build go? What friction did the spec create?
 from the process-focused build reflection above.*
 
 1. **What would I do differently next time?**
-   — <answer>
+   — Five points. (a) **C9's prefix match came from the design, not from a build departure.** The design's C9 text
+   asked for a gate step whose `run` is *exactly* `scripts/release-gate.sh`, and for a smoke step whose `run`
+   *starts with* `scripts/release-smoke.sh `. The build did what it said. NC-C9d appended `|| true` to the gate's
+   step and none of NC-C9a to g appended it to the smoke's. That one extra mutant in the design's list would have
+   shown the gap before any code. NC-C9h, added by the punch list, is that mutant; the design's "starts with"
+   sentence above still reads as first written. (b) **G6's dropped assertion was reported, but too quietly.** The
+   design's row named the `skipped:` line. The build mentioned dropping it under "Deviations", in an entry headed
+   "none" and called a small choice, although it shrank GM3's red set from the design's. It belonged as a named
+   deviation with that effect. Verify caught it, and restoring it rode in a punch list that was needed anyway
+   ($1.42 for the whole list). (c) **The SPEC-171 lesson paid.** Verify's scratch PR #295 used the feature branch
+   as its base, and all four smoke legs printed `SMOKE OK` on their first CI run (50530617107). SPEC-171's first
+   scratch PR targeted `main`, could not go red, and needed a second one in its punch list. Here it cost one line in
+   the verify prompt. (d) **The five days between verify and the branch tag could not change the result, as far as
+   the evidence goes.** The tagged commit `eeeeb785` sits directly on `dfbda7e4`, so it ran the punch list's code.
+   `main` had moved (#293, docs only), so the status read `diverged` rather than `ahead`; both are refused. The
+   later update-branch merge (`0b06b68e`) changed only files under `projects/`. (e) **Cost.** About $30 through
+   ship ($27.75 before the ship session; `cost.totals` has the exact figure), against SPEC-171's $31.42 and
+   SPEC-169's $14.18. The design was the largest session at $10.12, about a third; frame and design together were
+   about half. Build ($5.26), verify ($5.91) and the punch list ($1.42) were the rest before ship. The design spent
+   it on driving the workflow hooks, the gate's rows and every negative control before any code, and the build's
+   mutants matched its red sets.
 
 2. **Does any template, constraint, or decision need updating?**
-   — <answer>
+   — Two proposals, neither applied. (1) Under AGENTS §15 "Negative controls": when one check compares exact text
+   for several items, its mutants include an append to each item. Rule 1 there ("one revert per independent
+   condition") already implies it, since the gate's match and the smoke's are separate conditions, but it does not
+   say that a comparison asked for one item needs the same strength and mutant on its siblings. (2) Under
+   "Deviations from spec" in `projects/_templates/spec.md`: a build that drops an assertion the design named lists
+   it as a deviation, with its effect on any mutant's red set. The red-set rules in AGENTS cover pasting a red set
+   from a full run, not this. A grep of AGENTS.md, `guidance/` and the spec template for assertion and deviation
+   wording found nothing closer; no HANDOFF file exists in the repo root or `docs/`. No decision needs a change
+   beyond the build's DEC-111 amendment.
 
 3. **Is there a follow-up spec I should write now before I forget?**
-   — <answer>
+   — No new spec. The SPEC-172 frame's three items (rc.1's version, the x86_64-apple-darwin CI leg, build
+   attestations) are already in STAGE-063, and the self-tests sitting in no required check is filed as the idea
+   `release-self-tests-are-not-a-required-check`. B4 and B5 are the orchestrator's to schedule.

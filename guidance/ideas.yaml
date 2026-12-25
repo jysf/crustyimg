@@ -785,3 +785,12 @@ ideas:
     likely_home: "STAGE-063 Sprint 2 or PROJ-013"
     gate: null
     notes: "Not in the approved B1/B2 rows. One .github/dependabot.yml, but every bot PR would fail the DCO sign-off check (dco.yml has no bot exemption; read, not driven), so it needs a DCO exemption or a maintainer re-sign per PR first. The Node-20 sweep SPEC-172 does by hand is what it would automate."
+
+  - id: release-self-tests-are-not-a-required-check
+    title: "The release scripts' self-tests run in no required check"
+    status: idea
+    source: "2026-12-19 SPEC-172 verify (PR #294)"
+    home: null
+    likely_home: "STAGE-063 Sprint 2 or PROJ-013"
+    gate: null
+    notes: "The gate, smoke, PNG, publish-guard and pipeline self-tests run only in publish-crates.yml's dry-run job, which runs on a pull request only when one of its listed paths changes, and is not a required check (main requires the three ci.yml build/test legs). A PR can merge with those self-tests red. At tag time the gate job runs its own self-test before the gate, so a broken gate fails closed (run 51674526072); the smoke and PNG self-tests have no such step. Options: make dry-run required, which needs it to report on every PR rather than be path-filtered; or run the self-tests inside a required ci.yml leg. A branch-protection change is the maintainer's."

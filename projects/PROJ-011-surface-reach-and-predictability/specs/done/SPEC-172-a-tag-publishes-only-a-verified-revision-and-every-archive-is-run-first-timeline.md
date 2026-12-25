@@ -25,5 +25,7 @@ Cycle prompts live in `prompts/SPEC-172-<cycle>.md`.
 - [x] **punch list** (`prompts/SPEC-172-punchlist.md`, Sonnet, 2026-12-19) — PR #294 at dfbda7e4, code at b87157cd,
   CI green there. C9 matches the smoke step exactly (NC-C9h red), ids dropped, checklist names the branch; new rows
   G25, S16, P10 and G6's restored line each red under their mutant. Totals: gate 28, smoke 20, PNG 10, pipeline 9.
-- [ ] **branch tag** (AC-23, maintainer, on the punch list's head, before merge)
-- [ ] **ship**
+- [x] **branch tag** (AC-23, maintainer, 2026-12-24, before merge) — run 51674526072: the gate refused twice (`diverged`,
+  no `ci.yml` run), `host` and every publish job skipped, no Release, tag deleted.
+- [x] **merge** (2026-12-24, maintainer) — PR #294 as 282110a0, head 0b06b68e (dfbda7e4 + update-branch merge of main).
+- [x] **ship** (2026-12-24) — PR #294 merged as 282110a0; reflected and archived; about $30 across six sessions (exact in `cost.totals`).

@@ -301,7 +301,7 @@ when SPEC-154 is framed. A frame may re-size, split or merge them.
   covers `--locked` builds only, and the full dependency fingerprint stays rejected (reconciliation E02).
   Unscheduled: not a 0.9.0 blocker.
 
-- [ ] **SPEC-172** (framed 2026-12-19; frame prompt `specs/prompts/SPEC-172-frame.md`) — [M] **0.9.0 blockers 1 and 2:
+- [x] **SPEC-172** (merged 2026-12-24, PR #294) — [M] **0.9.0 blockers 1 and 2:
   a tag publishes only a verified revision, and every packaged archive is run before it ships.** From the
   2026-12-12 external review (E12; `docs/reviews/2026-12-13-revised-plan.md` §2, rows B1 and B2, one spec by that
   plan). `release.yml` neither waits on nor checks the tagged commit's `ci.yml` run, and no built archive is ever
@@ -328,7 +328,7 @@ when SPEC-154 is framed. A frame may re-size, split or merge them.
   `scripts/check-release-pipeline.sh` must then accept. Not in the approved B1/B2 rows; a ride-along that never
   holds the release (plan §2). Unscheduled.
 
-**Count:** 9 shipped + 3 folded into SPEC-150 / 1 active (SPEC-172, framed) / **19 pending**. Re-derived 2026-12-19 from grep counts of the backlog checkboxes above `### Items carried`: 32 in total, 12 ticked, 20 open (SPEC-172 among them). Six items were added since 2026-11-28: SPEC-171 (2026-12-16), the byte-guards item filed by its frame (2026-12-17), SPEC-172 (2026-12-19), and three items filed by SPEC-172's frame (2026-12-19).
+**Count:** 10 shipped + 3 folded into SPEC-150 / 0 active / **19 pending**. Re-derived 2026-12-24 from grep counts of the backlog checkboxes above `### Items carried`: 32 in total, 13 ticked, 19 open. Six items were added since 2026-11-28: SPEC-171 (2026-12-16), the byte-guards item filed by its frame (2026-12-17), SPEC-172 (2026-12-19), and three items filed by SPEC-172's frame (2026-12-19).
 
 ### Items carried from STAGE-054 (full text, unchanged)
 
