@@ -41,6 +41,7 @@ Prebuilt binaries: https://github.com/jysf/crustyimg/releases
 | `<picture>`/srcset variants for a page | `responsive` |
 | Remove metadata / location | `meta strip` / `meta clean --gps` |
 | A logo or text overlay | `watermark` |
+| Crop, rotate, flip, pad or trim, or several edits in one pass | `edit` |
 | The same pipeline over many files | `apply --recipe …` |
 | A repeatable, cached image build for a project | `build` |
 | Find problems in an asset folder (CI) | `lint` |
@@ -54,6 +55,8 @@ Prebuilt binaries: https://github.com/jysf/crustyimg/releases
 - **Existing outputs are not overwritten** without `-y` (exit 5). Add `-y` in
   non-interactive runs, but only when overwriting is what the user wants.
   The same holds for `edit --save-recipe FILE`.
+- **`-y` writes a new file in place of the old one.** It keeps the permissions, but not hard links,
+  owner, ACLs or extended attributes, and it needs a folder that can take new files (else exit 5).
 - **Quote globs** so crustyimg expands them, including recursive `**`:
   `'assets/**/*.jpg'`. A directory works as an input too, but reads only the images directly
   inside it, not its subfolders (a folder of only subfolders exits 3); use `'assets/**/*'`
@@ -65,8 +68,13 @@ Prebuilt binaries: https://github.com/jysf/crustyimg/releases
   target's `name` extension decides, else the recipe's `format`, else the source's format.
   `build` refuses `--format`, `-o`, `--out-dir` and `--name-template` (exit 2, nothing
   written): set them in `crustyimg.build.toml` instead (see Project builds).
-- **GPS is dropped by default** on any command that re-encodes pixels. Pass `--keep-gps`
-  only if the user asks to keep location data.
+- **All metadata is dropped, GPS included,** on any command that re-encodes pixels. Never pass
+  `--keep-gps`: it is refused (exit 2). If the user asks to keep metadata on a JPEG, run
+  `crustyimg meta copy --from in.jpg --to out.jpg -y` after the encode.
+- **A flag the command can't use exits 2,** nothing written: `--check`, `--strict`, `--no-cache` and
+  `--watch` belong to `build` (`--strict` only with `--check`). `responsive` takes `--formats`, not
+  `--format`, and no `--name-template`.
+- **Colours are plain hex** (`RRGGBB`, `#RRGGBB` or `RRGGBBAA`). A sign in one (`+f+f+f`) is refused.
 - **Work on copies** when the user's originals are precious; crustyimg only writes the
   outputs you name, but a copy is cheap.
 
@@ -130,6 +138,39 @@ Formats: `png`, `jpeg`, `gif`, `bmp`, `tiff`, `ico`, `webp`, `avif`.
 
 **WebP output is lossless only** — `-q` does not make it lossy. For a smaller *photo*,
 convert to `avif` (or let `web`/`optimize` choose). WebP is the right pick for graphics.
+
+## Crop, rotate, flip, pad, trim
+
+`edit` runs one or more op flags in a single pass, **in the order you type them**:
+
+```sh
+crustyimg edit photo.jpg --crop 16:9 --crop-gravity north -o wide.jpg
+crustyimg edit photo.jpg --rotate 90 --crop 200x150+0+20 -o out.jpg    # turns first, then crops
+crustyimg edit photo.jpg --resize-max 1200 --pad 1:1 --pad-color ffffff -o square.jpg
+crustyimg edit scan.png --trim --trim-tolerance 8 -o trimmed.png
+crustyimg edit photo.jpg --crop 3:2 --crop-orientation match --save-recipe crop.toml -o out.jpg
+```
+
+| Flag | Value |
+|---|---|
+| `--resize-max N` | Long edge at most N px |
+| `--crop` | `WxH+X+Y` in pixels, or an aspect `W:H` (+ `--crop-gravity`, `--crop-orientation match`) |
+| `--rotate` | A multiple of 90; positive is clockwise |
+| `--flip` | `horizontal` or `vertical` |
+| `--pad` | N px on every side, or an aspect `W:H` (+ `--pad-gravity`, `--pad-orientation match`); needs `--pad-color` |
+| `--trim` | Removes a border that matches the top-left pixel, or `--trim-color`, within `--trim-tolerance` |
+| `--invert` | — |
+
+- Order changes the result: `--resize-max` before `--crop WxH+X+Y` means the pixels are those of the
+  resized image. EXIF orientation is always applied first. Give each op flag once; for repeats, write
+  a recipe.
+- `--crop-orientation match` and `--pad-orientation match` turn the aspect for portrait images, so `3:2`
+  becomes 2:3. They work with an aspect only (exit 2 with pixels).
+- A crop past the image's edge, or `--trim` on an image that is all one colour, exits 1.
+- `--pad-color` takes hex with alpha or `transparent`. JPEG can't store transparency (exit 4): write PNG,
+  WebP or AVIF.
+- `--save-recipe FILE` saves the steps for `apply`. A pixel `--crop` or `--pad N` is saved as fractions
+  of the image, so it needs exactly one input. Add `-y` to replace an existing FILE.
 
 ## Responsive images
 
@@ -262,7 +303,9 @@ margin = 16
 A `text` mark uses `text = "…"` with optional `font`, `size` and `color` instead of `image`.
 On `apply --recipe`, `--format`, `-o` and a template extension still win over the recipe's
 `format`; on `build`, the target's name extension wins over it.
-`-q` wins over its `quality`. Keep `version = "1"` and leave both keys out if crustyimg 0.7.x must run it.
+`-q` wins over its `quality`. Steps run in file order. Put `auto-orient` first when a `crop`, `pad`,
+`rotate`, `flip` or `trim` is meant for the photo as displayed. crustyimg 0.8.2 and earlier refuse those
+five ops. Keep `version = "1"` and leave both keys out if crustyimg 0.7.x must run it.
 
 Every step key is checked when the recipe loads. A misspelt or unknown key, a wrong type or
 range, or a key the step's mode never reads exits 1 with nothing written, naming the step
@@ -291,8 +334,18 @@ name   = "{stem}.{ext}"   # optional
 ```sh
 crustyimg build            # runs every target; only changed inputs are rebuilt
 crustyimg build --watch    # rebuild on change
-crustyimg build --check    # CI: exit 7 if outputs drifted from crustyimg.build.lock
+crustyimg build --check    # CI: exit 7 if inputs, recipes or crustyimg differ from the lockfile
+crustyimg build --check --no-cache    # also encode everything again and compare the bytes
 ```
+
+- `build --check` does not read the output files on disk; it writes them again. Don't use it to prove
+  that existing outputs are intact.
+- Byte differences count (exit 7) on the CPU architecture and OS that wrote the lockfile. Elsewhere they
+  are a note, or exit 7 with `--strict`.
+- After crustyimg itself is upgraded, `build --check` exits 7 and reports every output as changed, with a
+  `note: the lockfile was written by a different crustyimg build`. Run `crustyimg build` once and commit
+  the lockfile. If it exits 2 on an unknown `output_epoch` field, that crustyimg is older than the one that
+  wrote the lockfile: upgrade it.
 
 The manifest owns every output: the folder is `out`, the file name is `name`, and the
 format is `name`'s extension (`"{stem}.webp"`), else the recipe's `format`. `build` refuses
@@ -311,9 +364,16 @@ file; editing a watermark's logo or font rebuilds the outputs that use it.
 ```sh
 crustyimg diff original.jpg out.avif                    # SSIMULACRA2 score, higher = closer
 crustyimg diff original.jpg out.avif --fail-under 70    # exit 7 if below 70
-crustyimg lint 'assets/**/*'                            # report problems, each with a fix
+crustyimg lint 'assets/**/*'                            # report problems, with a fix where there is one
 crustyimg lint 'assets/**/*' --format sarif > results.sarif   # GitHub code scanning
 ```
+
+Run a printed `fix:` command as it is: it rewrites the file in place. A finding with no `fix:` line
+(`"fix": null` in JSON) needs another tool; its message says why.
+
+`diff` needs two images of the same dimensions (else exit 2), so compare against `optimize` output, not a
+downscaled `web` one. If the original is stored sideways (EXIF orientation), run `auto-orient` on it first
+and compare with that copy.
 
 As a rough guide to the score: ~90 is visually lossless, ~70 is high quality, ~50 is
 medium.
@@ -333,8 +393,8 @@ medium.
 |---|---|---|
 | 0 | Success | — |
 | 1 | Runtime error (decode/encode failed, resource limit), or a recipe that fails to load | Read stderr; fix the named recipe step |
-| 2 | Usage error, or a watermark refused on a single input | Fix the flags; check `--help` |
-| 3 | Input not found, or the glob matched nothing | Check the path / quoting |
+| 2 | Usage error, a flag this command can't use, a refused `build` layout, or a watermark refused on a single input | Read stderr; fix the flags or the manifest; check `--help` |
+| 3 | Input not found, a folder or glob with no images, or a folder where one image is expected | Check the path / quoting; use `'dir/**/*'` for subfolders |
 | 4 | Format not available: not built into this binary (e.g. HEIC, or AVIF on a lean build), or `meta` asked to change it, or a recipe's fill alpha the output format can't store (`pad` with `transparent` into JPEG) | Use another format (PNG, WebP, AVIF), rebuild with the feature, or `convert` first |
 | 5 | Output write refused or failed (exists, symlink, path traversal, read-only directory; a failed write keeps the old file) | Add `-y` if overwriting is intended; write to a directory you can create files in |
 | 6 | Some inputs in a batch failed | Others were written; read the summary |

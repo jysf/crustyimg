@@ -57,6 +57,8 @@ For every flag and exit code, see [`docs/cli-reference.md`](cli-reference.md).
   exclusive** — pass exactly one of `--max`, `--fit`, `--fill`, `--cover`, `--exact`, `--percent`.
 - **Fit inside a box, keeping aspect** **[today]** — `crustyimg resize photo.jpg --fit 800x600`
 - **Thumbnail** **[today]** — `crustyimg thumbnail photo.jpg --size 256` (`--square` to crop square)
+- **Crop, rotate, flip, pad or trim one image** **[today]** — `crustyimg edit photo.jpg --rotate 90 --crop 16:9 -o out.jpg`
+  The flags run in the order you type them, and `--save-recipe FILE` saves them as the steps below.
 - **Crop to a rectangle or an aspect** **[today]** — a recipe step, run with `crustyimg apply --recipe`:
   ```toml
   [[step]]
@@ -188,11 +190,12 @@ For every flag and exit code, see [`docs/cli-reference.md`](cli-reference.md).
 - **Remove location only, keep copyright** **[today]** — `crustyimg meta clean --gps photo.jpg`
 - **Stamp copyright/artist across a batch** **[today]**
   `crustyimg meta set --artist "Jane Doe" --copyright "© 2026 Jane Doe" photo.jpg`
-- **Copy metadata from an original to a derivative** **[today]** — `crustyimg meta copy --from orig.jpg --to edited.jpg`
-- **Note:** `optimize` drops GPS/metadata by default (privacy-safe web prep); `--keep-gps` opts out.
+- **Copy metadata from an original to a derivative** **[today]** — `crustyimg meta copy --from orig.jpg --to edited.jpg -y`
+- **Note:** `optimize` drops GPS/metadata by default (privacy-safe web prep); `--keep-gps` is refused (exit `2`).
+  To keep a JPEG's metadata, run `crustyimg meta copy --from in.jpg --to out.jpg -y` afterwards.
 - **Audit a tree for metadata leaks (fail CI)** **[today]**
   `crustyimg lint assets/ --select privacy` → `privacy/gps-metadata-leak` and
-  `privacy/camera-metadata`, each with a runnable fix; exit `7` on an error-severity finding.
+  `privacy/camera-metadata`, with a runnable fix on JPEG and PNG; exit `7` on an error-severity finding.
 
 ## 6. Compositing, watermark, effects
 
@@ -260,8 +263,10 @@ crustyimg apply --recipe web "assets/**/*.{jpg,png}" --out-dir dist/img -j 8
   install the binary and call any command directly.
 - **As a pre-commit hook** **[today]** — `repo: https://github.com/jysf/crustyimg`, hook id
   `crustyimg-lint`. The format-aware upgrade from `check-added-large-files`.
-- **Reproducibility gate** **[today]** — `crustyimg build --check` (or `--frozen`) fails when the
-  lockfile and the produced outputs drift.
+- **Reproducibility gate** **[today]** — `crustyimg build --check` (or `--frozen`) exits `7` when the
+  inputs, recipes or tool no longer match the lockfile. It does not read the output files on disk; add
+  `--no-cache` to encode everything again and compare the bytes. What each form proves:
+  [`docs/cli-reference.md`](cli-reference.md#the-lockfile---check----frozen).
 
 ## 9. Rolling it into a static-site generator / build tool
 

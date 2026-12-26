@@ -193,7 +193,7 @@ crustyimg auto-orient photo.jpg -o fixed.jpg     # bake EXIF orientation into pi
 crustyimg meta strip photo.jpg -o clean.jpg       # remove ALL metadata (EXIF/IPTC/XMP/ICC)
 crustyimg meta clean photo.jpg --gps -o nogeo.jpg # remove only GPS/location, keep the rest
 crustyimg meta set photo.jpg --artist "Jane Doe" --copyright "© 2026" -o tagged.jpg
-crustyimg meta copy --from original.jpg --to edited.jpg      # copy EXIF+ICC between images
+crustyimg meta copy --from original.jpg --to edited.jpg -y   # copy EXIF+ICC onto edited.jpg
 ```
 
 > Pixel-lane encodes drop all metadata, GPS included. To keep it, run `crustyimg meta copy --from in.jpg --to out.jpg -y` after the encode (JPEG only).
@@ -360,7 +360,7 @@ The skill needs the `crustyimg` binary installed (see [Install](#install)).
 `crustyimg lint` is a **format-aware, no-URL, per-file** image-asset linter — the pre-deploy
 check you run on `assets/`/`content/` in CI before anything is Lighthouse-able. It flags GPS/EXIF
 privacy leaks, over-budget and wrong-format assets, non-baked orientation, corrupt files and more,
-naming a runnable `crustyimg` fix for each and exiting **`7`** on any error-severity finding (a
+naming a runnable `crustyimg` fix where there is one and exiting **`7`** on any error-severity finding (a
 CI-native gate). Drop it into any CI in three lines:
 
 ### GitHub Actions

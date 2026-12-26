@@ -7,12 +7,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Migrating from 0.8
+
+Do these when you upgrade. Each names the entry below that has the detail.
+
+- **Your `edit` commands: check the order of the op flags.** Only a command that types `--invert`
+  before `--resize-max N` gives different output. Type `--resize-max N --invert` for the old result.
+  See "`edit` runs its op flags in the order you type them".
+- **Scripts that pass a flag a command ignored: remove it.** `--keep-gps` on any command, `--check`,
+  `--strict` or `--no-cache` on anything but `build`, `build --strict` without `--check`, and
+  `responsive` with `--format` or `--name-template` now exit 2. To keep a JPEG's metadata, run
+  `crustyimg meta copy --from in.jpg --to out.jpg -y` after the encode; for `responsive`, use
+  `--formats`. See "A flag the command can't use is refused".
+- **`edit --save-recipe` over an existing recipe: add `-y`.** Without it `edit` exits 5 and writes
+  nothing. `-y` also lets it replace an existing `-o` file. See "`edit --save-recipe` needs `-y` to
+  replace an existing recipe".
+- **`-y` into a folder you can't create files in: make the folder writable, or write somewhere else.**
+  It now exits 5 even when the file itself is writable. See "`-y` into a directory that can't take new
+  files is refused".
+- **Files you replace with `-y`: don't rely on hard links, owner, ACLs or extended attributes.** The
+  result is a new file that keeps only the permissions. Another hard link to the old file keeps the
+  old image, so link it again. See "A failed write no longer leaves a short or empty file".
+- **Colours with a sign, such as `+f+f+f`: write plain hex.** See "A hex colour with a sign in it is
+  refused".
+- **`build` manifests: give each target an `out` of its own, inside the project.** An `out` that leads
+  outside through a link, a target that reads another target's output, two outputs that differ only in
+  letter case, and an output that would land on a source or be listed as one next time are refused with
+  exit 2. See the `build` entries under Changed and Fixed.
+- **Projects with a `crustyimg.build.lock`: run `crustyimg build` once and commit the lockfile.** Until
+  you do, `build --check` exits 7 and reports every output as changed. The cache rebuilds once. Upgrade
+  the crustyimg that CI runs in the same change: 0.8's `build --check` can't read the new lockfile
+  (exit 2). See "`build` keys its cache on SVG support and an output epoch".
+- **Tools that read `lint`'s `fix`: run it as it is.** It is now a whole command that rewrites the file
+  in place; don't add an output to it. Expect `null` for more findings. See "`lint` prints fixes that
+  work as printed".
+- **Rust code that uses the library: see Breaking.** `ParamKind::UInt`, `LockEnv` and `Commands::Edit`
+  have new fields, and `SinkError`, `SourceError` and `CliError` have new variants.
+
+### Verification guarantees
+
+What `crustyimg build --check` proves, and what it doesn't:
+
+- **Input consistency: yes, with any `--check`.** `crustyimg build --check` exits 0 only when the
+  inputs, the recipes, the crustyimg version and its features are the ones the lockfile records, so
+  every output's key matches. This holds whether the cache is full or empty, and on any target. A changed
+  input exits 7 with `drift: "dist/b.webp": inputs changed (key … → …)`.
+- **Existing-output verification: not available yet.** `--check` does not read the output files on disk.
+  It writes them again, so an output that was damaged or edited by hand is replaced, and the check still
+  exits 0 with `lockfile crustyimg.build.lock is up to date`.
+- **Independent regeneration: with `--no-cache`.** `crustyimg build --check --no-cache` encodes every
+  output again and compares the bytes with the lockfile. On the target that wrote the lockfile (the same
+  CPU architecture and OS) this is byte identity: a difference exits 7 with `same inputs, different output
+  bytes on this machine`. On another target a difference is a `note:` and the exit code stays 0; add
+  `--strict` to make it exit 7.
+
+Plain `--check` uses the cache and stays the default. crustyimg does not detect CI or change what it
+checks there. To verify bytes in CI, commit a lockfile written on CI's own target and run
+`crustyimg build --check --no-cache --strict`.
+
 ### Added
 
 - **A recipe can crop.** `op = "crop"` takes a rectangle (`x`, `y`, `width`, `height`) in
   fractions of the image, or an `aspect` such as `"16:9"` with a `gravity`. The same recipe
-  crops the same region at any image size, so a crop made on a downscaled preview replays on the
-  full-size original. 0.8.2 and earlier refuse it with `unknown operation 'crop'`.
+  crops the same region, to within a pixel, at any image size, so a crop made on a downscaled
+  preview replays on the full-size original. 0.8.2 and earlier refuse it with `unknown operation 'crop'`.
 - **A recipe can rotate and flip.** `op = "rotate"` with `angle` a multiple of 90 (positive is
   clockwise) and `op = "flip"` with `axis = "horizontal"` or `"vertical"`, exact in pixels at the
   input's colour type. 0.8.2 and earlier refuse them with `unknown operation`.
@@ -50,6 +108,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`edit --trim`.** `--trim` removes the border that matches the top-left pixel, or `--trim-color`,
   within `--trim-tolerance` (8-bit steps); `--save-recipe` saves a `trim` step with only the keys
   you gave. An image that matches all over exits 1; in a batch that input fails and the run exits 6.
+- **`crustyimg-wasm` can say whether a text watermark fits.** `watermarkRefusal(text, size, gravity,
+  margin, color, width, height)` returns `undefined` when the engine would draw that mark on an image of
+  that size, or the reason it would refuse. Nothing is drawn.
 
 ### Changed
 
@@ -62,22 +123,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   earlier replaced the recipe silently.
 - **`edit` runs its op flags in the order you type them.** `edit --invert --resize-max N` now
   inverts, then resizes (0.8.2 resized first whatever the order), so its output changes;
-  `--resize-max N --invert` and every other invocation of 0.8.2's flags are unchanged. Each op
+  `--resize-max N --invert`, and either flag on its own, give the output they gave in 0.8.2. Each op
   flag may be given once.
+- **A flag the command can't use is refused.** These were accepted and ignored, and now exit 2 with a
+  message that says why, before anything is written: `--check` (`--frozen`, `--locked`), `--strict` and
+  `--no-cache` on any command but `build`; `--strict` on `build` without `--check`; `--name-template` and
+  `--format` on `responsive`, whose names are fixed and whose formats come from `--formats`; and
+  `--keep-gps` on any command. `--keep-gps` never kept anything: encoding drops all metadata. To keep it
+  on a JPEG, run `crustyimg meta copy --from in.jpg --to out.jpg -y` afterwards.
+- **`-v` shows warnings.** It prints warnings from the SVG renderer and the codecs on stderr, and `-vv`
+  adds debug detail; it used to print nothing. `-Q` silences both.
 - **A hex colour with a sign in it is refused.** `+f+f+f` used to load as `#0f0f0f`, and
   `+f+f+f+f` as a translucent `#0f0f0f0f`. A recipe's `color` (`pad`, `trim`, `watermark`) with a
   sign now fails to load (`apply` and `build` exit 1), and `watermark --color` exits 2, with the
   colour message.
-- `build` refuses an `out` that resolves outside the project through a link (exit 2). Build inside the
-  project and copy the outputs.
-- `build` refuses one target's output being another target's source (exit 2). Before, this failed on a clean
-  tree and silently overwrote the source on a warm one.
-- `build` ignores letter case when it checks that outputs are distinct, on every OS: `a.png` and `A.png`
+- **`build` refuses an `out` that resolves outside the project through a link** (exit 2). Build inside
+  the project and copy the outputs.
+- **`build` refuses one target's output being another target's source** (exit 2). Before, it silently
+  overwrote that source. When the source file doesn't exist yet, `build` still exits 3, as before.
+- **`build` ignores letter case when it checks that outputs are distinct,** on every OS: `a.png` and `A.png`
   written to one folder are refused on Linux too. Only what `str::to_lowercase` folds counts as one name
   (`ß` and `SS` do not). The check compares outputs with the files the build reads, never two outputs with
   each other by file identity: an output that is already a file the build reads is caught that way, but two
   outputs whose names only a Mac's filesystem merges (`ß`/`SS`, NFC/NFD) are not caught, on any build.
-- `crustyimg.build.lock` records each output's path from the build root. A lockfile written with an `out`
+- **`crustyimg.build.lock` records each output's path from the build root.** A lockfile written with an `out`
   spelled through `..`, a link, or a case that differs from the folder on disk reports path drift once
   under `build --check`; run `crustyimg build` once to refresh it.
 
@@ -100,7 +169,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   JPEG came back with orange turned green, and some RGB JPEGs changed colour too. Strip now keeps
   that segment (and JFIF, as before), so the stripped file decodes to the same pixels; it is
   16 bytes larger than before for a typical file. Any other APP14 is still removed.
-- `build` no longer overwrites a file it reads or writes two outputs to one file. An `out` that pointed at a
+- **`build` no longer overwrites a file it reads, or writes two outputs to one file** (except names that
+  only a Mac's filesystem merges; see Changed). An `out` that pointed at a
   source folder (`out = "src"`), at the recipe or a watermark file by name, or that reached another
   target's `out` through `..` or a link replaced that file or recorded one file twice in
   `crustyimg.build.lock`, and exited 0. Each target's `out` is now resolved before anything is written, and
@@ -109,20 +179,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exited 2 on every later run; it is now refused on the first.
 - `build --watch` no longer rebuilds in a loop when `out` is a link into a watched source folder, and no
   longer misses an edit to a source that sits inside an `out` folder.
-- `build` no longer serves an output from the cache when the binary that wrote it differs in
-  SVG support, or in a change to output bytes within one version. The cache key now includes
-  `svg` and an output epoch, which the lockfile records as `[env] output_epoch`. After
-  upgrading, the first `build --check` against an older lockfile exits 7, reports every output as
-  changed and says why, and the cache rebuilds once. Run `crustyimg build` once and commit the
-  lockfile. A crustyimg older than this release reading the new lockfile exits 2. The note about a
-  different crustyimg build prints only when an output actually drifted.
+- **`build` keys its cache on SVG support and an output epoch.** A cached output is no longer served to a
+  binary that differs from the one that wrote it in SVG support, or in the output epoch: a number this
+  project raises when a change can alter output bytes within one version. The lockfile records it as
+  `[env] output_epoch`. After upgrading, the first `build --check` against an older lockfile exits 7,
+  reports every output as changed and says why, and the cache rebuilds once. Run `crustyimg build` once
+  and commit the lockfile. `build --check` from a crustyimg older than this release exits 2 on the new
+  lockfile; its plain `build` rewrites the lockfile in the old form. The note about a different crustyimg
+  build prints only when an output drifted.
+- **`lint` prints fixes that work as printed.** Each `fix:` command (the `fix` in `--format json` and the
+  text in SARIF too) now rewrites the file in place, as in
+  `crustyimg meta clean --gps a.jpg -o a.jpg -y`, with the file name quoted for your shell when it needs
+  it. 0.8.2's printed no output file, so a pasted fix left the image unchanged. A finding crustyimg can't
+  fix (GPS in a WebP, or 16-bit channels) prints no command and says why.
+- **`lint` reports a location only when there is one.** `privacy/gps-metadata-leak` needs a coordinate or
+  an area name in the GPS data. A photo whose camera wrote an empty GPS block no longer fails `lint` with
+  exit 7.
+- **Error messages name the real cause.** Exit codes are the same. A folder with no images says so and
+  shows the glob that reaches its subfolders; a glob that matches nothing says that; a folder given where
+  one image is expected (`diff`, `responsive`, `meta copy`) is called a folder; an unreadable `watermark`
+  `--font` or `--image` file is named; and `-q` with `optimize`, `web` or `--max-size` names the option
+  that already chooses the quality.
 
 ### Breaking
 
-- **Library only: `ParamKind::UInt` has a `max` field.** Code that builds
-  `ParamKind::UInt { min }` adds `max: None`. The CLI is unchanged by it.
-- **Library only: `IntroducedAlpha` has a `flag` field.** Code that builds one adds `flag: None`.
-  The CLI is unchanged by it.
+These affect Rust code that uses the library. The CLI is unchanged by them.
+
+- **Library only: `ParamKind::UInt` has a `max` field.** Code that builds `ParamKind::UInt { min }` adds
+  `max: None`, and code that matches on it adds `max` or `..`.
+- **Library only: `LockEnv` has an `output_epoch` field.** Code that builds one adds
+  `output_epoch: crustyimg::build::cache::OUTPUT_EPOCH`.
+- **Library only: `Commands::Edit` has a field for each new `edit` flag, and `order`.** Code that matches
+  on it adds `..`.
+- **Library only: three error enums have new variants.** An exhaustive `match` needs arms for
+  `SinkError::{WriteFailed, DirNotWritable}`, `SourceError::{NoImagesInFolder, NoImagesMatched}` and
+  `CliError::{WatermarkAssetUnreadable, InputIsAFolder, UnstorableAlpha, OutputOverlap,
+  OutputInCacheDir, OutputOutsideTree}`. A glob that matches no image is now `NoImagesMatched`, not
+  `NotFound`.
 
 ## [0.8.2] - 2026-10-31
 
