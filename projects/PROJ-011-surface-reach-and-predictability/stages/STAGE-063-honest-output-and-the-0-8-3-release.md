@@ -328,7 +328,33 @@ when SPEC-154 is framed. A frame may re-size, split or merge them.
   `scripts/check-release-pipeline.sh` must then accept. Not in the approved B1/B2 rows; a ride-along that never
   holds the release (plan §2). Unscheduled.
 
-**Count:** 10 shipped + 3 folded into SPEC-150 / 0 active / **19 pending**. Re-derived 2026-12-24 from grep counts of the backlog checkboxes above `### Items carried`: 32 in total, 13 ticked, 19 open. Six items were added since 2026-11-28: SPEC-171 (2026-12-16), the byte-guards item filed by its frame (2026-12-17), SPEC-172 (2026-12-19), and three items filed by SPEC-172's frame (2026-12-19).
+- [ ] **SPEC-173** (framed 2026-12-26) — [M] **0.9.0 blocker (added 2026-12-26): a kept source file
+  keeps its XMP and IPTC.** Found by the 0.9.0 release-notes verify (2026-12-26). When no re-encode beats the source,
+  `optimize`, `web`, `apply` and `build` ship it verbatim, with XMP, IPTC, comments, or the EXIF GPS of a WebP or AVIF
+  still in it. Frame: GO; rebuild the kept source from an allow-list (maintainer questions Q-M1..Q-M4).
+
+- [ ] (not yet written) — [S] **A recipe step before `optimize` can be silently lost, a watermark included.** Filed by
+  the SPEC-173 frame (2026-12-26). `pipeline_altered_source` (`src/cli/optimize.rs:953`) compares only dimensions and
+  metadata flags, so `[watermark, optimize]`, `[flip, optimize]` or `[invert, optimize]` on a tightly compressed source
+  ships the source without the step, exit 0, "already optimal" (driven on a 3931 B JPEG; `watermark` on a PNG too).
+  SPEC-173's Q-M1 recommends folding it in; close this if the maintainer accepts.
+
+- [ ] (not yet written) — [S] **`meta strip` leaves some metadata behind.** Filed by the SPEC-173 frame (2026-12-26).
+  It promises to remove all metadata, but keeps private PNG chunks, comments between a JPEG's scans, and everything
+  after a JPEG's end marker, such as a second image with its own EXIF GPS (all driven, exit 0). `img-parts` treats
+  everything after the first scan header as scan data. SPEC-173's walker could be reused.
+
+- [ ] (not yet written) — [S] **`lint` and `meta clean --gps` don't see a location in XMP or IPTC.** Filed by the
+  SPEC-173 frame (2026-12-26). `lint --select privacy` reports nothing for XMP GPS or an IPTC city, and
+  `meta clean --gps` exits 0 with the XMP GPS still in the file. Fix both together: a finding whose printed fix does
+  not remove the location would be worse than none.
+
+- [ ] (not yet written) — [S] **EXIF in WebP and AVIF is not read.** Filed by the SPEC-173 frame (2026-12-26).
+  `MetadataBundle::capture` (`src/image/mod.rs`) handles JPEG and PNG only, so `info` prints `exif: no` for a WebP or
+  AVIF that has it, while `lint` finds its GPS, and `auto-orient` leaves a WebP tagged `Orientation=6` unturned
+  (driven: 400x300 in and out; the JPEG twin becomes 300x400).
+
+**Count:** 10 shipped + 3 folded into SPEC-150 / 0 active / **24 pending**. Re-derived 2026-12-26 from grep counts of the backlog checkboxes above `### Items carried`: 37 in total, 13 ticked, 24 open. Five items were added since 2026-12-24: SPEC-173 and four items filed by its frame (all 2026-12-26).
 
 ### Items carried from STAGE-054 (full text, unchanged)
 
