@@ -42,7 +42,18 @@ value_link: "0.9.0 blocker: `optimize`, `web`, `apply` and `build` never ship a 
 # See AGENTS.md §4 and docs/cost-tracking.md. interface: claude-code |
 # claude-ai | api | ollama | other.
 cost:
-  sessions: []
+  sessions:
+    - cycle: frame
+      agent: claude-opus-5-6
+      interface: claude-code
+      tokens_total: 4129885
+      tokens_breakdown:
+        input: 44
+        output: 47364
+        cache_creation: 237636
+        cache_read: 3844841
+      estimated_usd: 4.59
+      note: "measured after the frame push from the session JSONL, deduped by message.id (max output_tokens); 22 messages, all Opus, no subagents; Opus $5/$25, cache_creation x1.25, cache_read x0.10; excludes this cost commit's own turns"
   totals:
     tokens_total: 0
     estimated_usd: 0
