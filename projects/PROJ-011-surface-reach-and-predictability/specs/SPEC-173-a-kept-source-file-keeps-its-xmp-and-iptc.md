@@ -76,6 +76,17 @@ cost:
         cache_read: 16030316
       estimated_usd: 7.45
       note: "measured before the final commit from the session JSONL, deduped by message.id (max output_tokens); 66 messages, all Sonnet, no subagents; Sonnet $3/$15, cache_creation x1.25, cache_read x0.10; excludes the final commit, push, PR body edit and report"
+    - cycle: build
+      agent: claude-sonnet-5-6
+      interface: claude-code
+      tokens_total: 6184530
+      tokens_breakdown:
+        input: 70
+        output: 46978
+        cache_creation: 183032
+        cache_read: 5954450
+      estimated_usd: 3.18
+      note: "maintainer's follow-ups, same session: its total by message.id less the entry above, so it includes that entry's final commit and report; Sonnet $3/$15, cache_creation x1.25, cache_read x0.10; measured before this record's commit, the push, the CI wait and the cycle advance"
   totals:
     tokens_total: 0
     estimated_usd: 0
@@ -325,6 +336,11 @@ pub(crate) fn image_data_only(bytes: &[u8], format: ImageFormat) -> Kept
 `AsIs` is returned exactly when the rebuilt bytes equal the input. `CannotRemove` means the file holds something
 outside the list, in a format that is only checked. `CannotCheck` means it doesn't parse to its end, or has no walker.
 
+**A chunk that may appear only once, appearing twice, is `CannotCheck`** (added at build, maintainer): in PNG, every
+kept chunk but `IDAT`, `fdAT` and `fcTL`; in WebP, a second `VP8 ` or `VP8L` (either after either) or a second
+`ALPH`, at the top level or inside one `ANMF` frame. `ANMF` repeats. Dropped chunks may repeat, since they are
+dropped.
+
 **JPEG (rebuilt).**
 - Kept: SOI; SOF0–SOF15, DHT, DAC, DQT, DRI and DNL; SOS with its scan data (stuffed zeros and RST markers
   included); EOI; `FF` fill bytes before a kept marker.
@@ -484,6 +500,9 @@ Rules:
 - The Q-M3 note prints only when the output is larger, and **replaces** the existing "shipped … larger than" note.
 - `-Q` silences all of them (driven, both paths, exit 0).
 - The existing larger-than note and `win_reason` drop "metadata stripped" from their causes; it is no longer one.
+- Changed at build (maintainer): when a step changed the picture beyond baking its orientation, both name that,
+  `(a step changed the picture)`, a resize included. Otherwise the note reads `(orientation baked / the source is
+  not an image file of the format being written)`. `ExplainTrace::step_changed_picture` carries it; not in the JSON.
 - `build` prints none of these, as it prints no size note today. Its report stays per-target and total counts.
 
 ### Call 9: `--json`
@@ -669,7 +688,8 @@ not off every test target. Verify reads its sets off a full run.
     `a_large_comment_does_not_make_a_reencode_win` (`pinned: 2203 B shipped`) and FT-7 (`xmp.gif pinned: not the
     clean image data`).
   - NC-11: both `is_native()` clauses dropped. **Nothing went red**, `input_svg` and `input_raw` included. The
-    walker's magic-byte checks refuse those bytes anyway.
+    walker's magic-byte checks refuse those bytes anyway. **So no test fails without `is_native()`.** It stays
+    (maintainer): it states the rule where the walker only happens to enforce it.
   - NC-12: the `source_not_kept` write removed from `write_json`. Red: FT-28 and
     `source_not_kept_is_reported_only_when_set`.
   - NC-13: `-Q` ignored for the new note at both sites. Red: FT-27 only.
@@ -908,10 +928,9 @@ necessary during build, create a new spec rather than expanding this one.
 
 *Filled in at the end of the **build** cycle, before advancing to verify.*
 
-- **Branch:** `fix/spec-173-kept-source` (`0af5c8c8` tests, `6bd278bf` fix)
+- **Branch:** `fix/spec-173-kept-source` (`0af5c8c8` tests, `6bd278bf` fix, `f5f13cfa` maintainer's follow-ups)
 - **PR (if applicable):** #303, draft
-- **All acceptance criteria met?** yes, but **the `lean` CI leg is red on four tests this spec didn't list** (below).
-  The cycle stays at `build` until the maintainer rules on them.
+- **All acceptance criteria met?** yes
 - **New decisions emitted:**
   - `DEC-121` — a kept source ships its image data only, and equal pixels decide whether it may be kept
 - **Files this diff touches** (`git diff --name-only origin/main...HEAD`, plus this spec):
@@ -965,12 +984,31 @@ FT-34, FT-35, its sibling, FT-37, FT-38 and the three literal rows were red. All
 `verify/spec-111-build-recipes` (3, 2026-08-08), none with a PR, and `verify/spec-171-nc4-scratch` (4, 2026-12-17,
 PR #290 closed).
 
+**Maintainer's follow-ups, 2026-12-28 (`f5f13cfa`).**
+- The four `lean` tests below now use a source that still forces a re-encode, and each asserts it wasn't kept. No
+  renames. `optimize_detailed_icc_…` and `optimize_verify_reports_score` use two Adobe segments: any EXIF
+  classifies a source as a camera photo, so an Orientation tag would have reached the lossy path without the
+  content classification the first test is for, and `diff` doesn't apply the tag, which broke the second (-388).
+  The two `web_…` tests use a quality-50 gradient with ICC and Orientation 2 (2128 → 2188 B): under Orientation 6
+  the gradient re-encodes smaller (2070 from 2308 B).
+- A repeated single-use chunk is `CannotCheck` (Call 1). Red first: all 21 doubled cases read `AsIs`. Animated
+  PNG and WebP files from ffmpeg, ImageMagick and img2webp are still `AsIs`.
+- The larger-than note and `--explain` name a step. Driven with `[watermark, optimize]`:
+  `note: shipped 1625 B, larger than the 645 B source (152% larger) — the source could not ship unchanged (a step
+  changed the picture), so the smallest correct output was kept`. `apply` has no `--explain`, so the reason was
+  driven with `optimize --max 159`: `…no candidate beat the source, but the source could not ship unchanged (a step
+  changed the picture)`.
+- The two "metadata-forced" test comments are rewritten (`tests/common/mod.rs`, `tests/audit_bench.rs`, both
+  outside the spec's file list).
+- Local, final code: fmt, three clippy sets, `wasm-check`, `wasm-test`, `wasm-test-slim`, path self-test clean.
+  Tests: default 1519/0, `lean` 1450/0, `webp-lossy` 1523/0 (6 ignored each).
+
+The CI and gate lines above this block are from `6bd278bf`.
+
 - **Deviations from spec:**
-  - **Four `lean` tests are red and unedited:** `optimize_detailed_icc_source_ships_lossy_disposition`,
-    `optimize_verify_reports_score`, `web_output_larger_than_original_is_surfaced`,
-    `web_larger_than_original_noted_on_default_channel`. All four pass on `main`'s lean build. Each uses a JPEG
-    whose only metadata is EXIF or ICC and expects a forced re-encode; under Q-M2 it is now cleaned and kept. The
-    design ran only `--lib --test kept_source` on lean.
+  - Four `lean` tests the spec didn't list had to change (above). The design ran only `--lib --test kept_source`
+    on `lean`.
+  - `ExplainTrace` has a second new public field, `step_changed_picture` (CHANGELOG `### Breaking`).
   - FT-27, FT-28 (its AVIF half) and the two AVIF fixture constants are gated on `avif`.
   - The walker is stricter than the prototype: `VP8X` only first, one `ANIM` after it, `ANMF` only after `ANIM`; a
     second Adobe APP14 is `CannotCheck` (dropping it could change colours); a TIFF page that names a field twice,
@@ -981,11 +1019,9 @@ PR #290 closed).
   - Fixtures use literal `include_bytes!` paths, which the CI path self-test requires.
   - A test comment in `tests/cli.rs` and a test heading in `optimize.rs` were reworded.
 - **Follow-up work identified:**
-  - The larger-than note still lists no "a step changed the picture" cause (driven with `watermark`).
-  - `tests/common/mod.rs:226` and `tests/audit_bench.rs:189` still say "metadata-forced"; the first names a test
-    that no longer exists.
   - NC-11: no test fails without the `is_native()` clause.
-  - Read, not driven: the allow-list doesn't count repeats, so a second `PLTE` or `VP8 ` chunk is kept.
+  - Read, not driven: a `VP8 ` chunk beside the frames of an animated WebP is kept. It is a first copy, so the
+    repeat rule doesn't reach it.
 
 ### Build-phase reflection (3 questions, short answers)
 
