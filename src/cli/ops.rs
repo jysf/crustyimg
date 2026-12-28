@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use crate::error::ImageError;
 use crate::image::Image;
+use crate::metadata::keep::{image_data_only, Kept};
 use crate::operation::registry::param_spec;
 use crate::operation::{
     Crop, Gravity, IntroducedAlpha, InvisibleMark, Operation, OperationError, OperationParams,
@@ -25,7 +26,7 @@ use crate::source::{self, OnEmpty, SourceError};
 use super::common::{
     name_pinned_format, refuse_folder, report_skipped_images, resolve_format, warn_skipped_steps,
 };
-use super::optimize::{auto_orient_prefix, pipeline_altered_source, resolve_effective_quality};
+use super::optimize::{auto_orient_prefix, resolve_effective_quality, source_not_kept_note};
 use super::{AutoQuality, CliError, EditOp, GlobalArgs};
 
 /// The stderr warning printed when `set`/`clean`/`copy` drop a C2PA manifest
@@ -425,11 +426,6 @@ pub(super) fn run_pixel_op(
             }
         }
 
-        // Captured BEFORE the pipeline (which may replace the pixels) consumes
-        // `img` — only needed when `never_bigger` is set, but cheap to always take
-        // (a snapshot of already-decoded fields, no re-decode).
-        let source_info = img.info();
-
         let out_img = pipeline.run(img.clone())?;
 
         // Resolve per-input output format (DEC-015): forced_format wins if Some.
@@ -483,7 +479,7 @@ pub(super) fn run_pixel_op(
             &sink_input,
             overwrite,
             never_bigger,
-            &source_info,
+            &img,
             &label,
             global,
             &mut std::io::stdout().lock(),
@@ -551,10 +547,6 @@ pub(super) fn run_pixel_op(
                     }
                 }
 
-                // See the single-input branch above: captured before the pipeline
-                // consumes `img`.
-                let source_info = img.info();
-
                 // A watermark this image cannot take is left off; the image
                 // is still written (the batch keeps going).
                 let run = pipeline.run_with(img.clone(), OnRefusal::Skip)?;
@@ -594,7 +586,7 @@ pub(super) fn run_pixel_op(
                     &sink_input,
                     overwrite,
                     never_bigger,
-                    &source_info,
+                    &img,
                     &label,
                     global,
                     &mut std::io::stdout().lock(),
@@ -636,29 +628,19 @@ pub(super) fn run_pixel_op(
 /// `never_bigger: true`: a pin has no candidate shortlist to compare, only "the
 /// re-encode" versus "the source" — so this encodes ONCE (via
 /// [`crate::sink::encode_to_bytes`], the same encoder `sink.write` would have
-/// used) so the size is known before anything is written. The source ships
-/// verbatim instead of the re-encode, with a one-line note on stderr (unless
+/// used) so the size is known before anything is written. The source's image data
+/// ships instead of the re-encode, with a one-line note on stderr (unless
 /// `--quiet`), only when ALL of:
 /// - the resolved output format matches the source's format (a cross-format pin
 ///   — `-o out.png` from a `.jpg` — is a deliberate conversion, untouched here);
-/// - the re-encode did NOT beat the source (SPEC-084's own bar: strictly
-///   smaller — matching bytes counts as "did not beat it", same as
-///   `decide::pick_winner`'s `<` eligibility test);
-/// - the pipeline changed nothing `optimize` promised to change: see
-///   [`super::optimize::pipeline_altered_source`] — when metadata was stripped or
-///   orientation baked or the pixels resized, the raw source is not merely a
-///   BIGGER output, it is an INVALID one (leaked EXIF/ICC, wrong orientation, or
-///   the wrong dimensions), so this guard must not apply and the re-encode ships
-///   even though it is larger (matching what the auto-decide path already does
-///   in that situation, `optimize.rs`'s `optimize_decide_one`);
-/// - the raw container bytes actually sniff (`::image::guess_format`) as `fmt`.
-///   `source_info.format` can be an ADOPTED label rather than the real container
-///   format: SVG and HEIC input have no matching `ImageFormat` variant and both
-///   report `Png`, and a RAW file's embedded-preview extraction reports `Jpeg`
-///   while the bytes on disk are the whole RAW container — for any of those,
-///   `read_raw_bytes` is NOT a valid `fmt` file, and writing it under a
-///   `.png`/`.jpg` name would silently mislabel non-image (or wrong-format)
-///   bytes as the pinned format.
+/// - the pipeline left every pixel unchanged;
+/// - the file really is of that format: SVG, HEIC and RAW input report a stand-in
+///   format, and their bytes must never be written under it;
+/// - the file can ship without metadata (see [`crate::metadata::keep`]): as it is,
+///   or rebuilt from its image data;
+/// - the re-encode is no smaller than what would be kept (SPEC-084's own bar:
+///   matching bytes counts as "did not beat it", same as `decide::pick_winner`'s
+///   `<` eligibility test).
 ///
 /// Otherwise the (already-encoded) re-encode bytes are written.
 #[allow(clippy::too_many_arguments)]
@@ -671,7 +653,7 @@ fn write_pixel_output(
     sink_input: &SinkInput<'_>,
     overwrite: Overwrite,
     never_bigger: bool,
-    source_info: &crate::image::ImageInfo,
+    source: &Image,
     label: &str,
     global: &GlobalArgs,
     out: &mut dyn std::io::Write,
@@ -686,28 +668,47 @@ fn write_pixel_output(
     let encoded = crate::sink::encode_to_bytes(write_img, fmt, quality)?;
     let ext = crate::sink::extension_for_format(fmt);
 
-    if fmt == source_info.format && !pipeline_altered_source(source_info, &write_img.info()) {
+    if fmt == source.source_format()
+        && source.source_container().is_native()
+        && write_img.pixels() == source.pixels()
+    {
         let raw = read_raw_bytes(input)?;
-        // `source_info.format` can be an ADOPTED label, not the raw container's
-        // real format: SVG and HEIC both decode with no matching `ImageFormat`
-        // variant and report `Png`; a RAW file's embedded preview reports
-        // `Jpeg` while the file on disk is the whole RAW container. For any of
-        // those, `raw` is NOT a valid `fmt` file at all — sniff the actual
-        // bytes so the guard only ever treats a truly-matching container as
-        // "the source" (never text/RAW-container bytes written into a
-        // `.png`/`.jpg` and silently mislabeled).
-        let raw_is_really_fmt = ::image::guess_format(&raw).ok() == Some(fmt);
-        if raw_is_really_fmt && encoded.len() as u64 >= raw.len() as u64 {
+        let checked = image_data_only(&raw, fmt);
+        let kept = match &checked {
+            Kept::AsIs => Some(raw.as_slice()),
+            Kept::Rebuilt(bytes) => Some(bytes.as_slice()),
+            Kept::No(why) => {
+                if !global.quiet && encoded.len() > raw.len() {
+                    let note = source_not_kept_note(
+                        encoded.len() as u64,
+                        raw.len() as u64,
+                        fmt,
+                        why.report_key(),
+                    );
+                    eprintln!("{label}: note: {note}");
+                }
+                None
+            }
+        };
+        if let Some(kept) = kept.filter(|kept| encoded.len() >= kept.len()) {
             if !global.quiet {
+                let what = if kept.len() == raw.len() {
+                    format!("kept the {} B source unchanged", raw.len())
+                } else {
+                    format!(
+                        "kept the source without its metadata ({} \u{2192} {} B)",
+                        raw.len(),
+                        kept.len()
+                    )
+                };
                 eprintln!(
-                    "{label}: note: kept the {} B source unchanged \u{2014} the {} \
-                     re-encode would have shipped {} B, not smaller",
-                    raw.len(),
+                    "{label}: note: {what} \u{2014} the {} re-encode would have shipped {} B, \
+                     not smaller",
                     super::report::format_label(fmt),
                     encoded.len(),
                 );
             }
-            sink.write_bytes(&raw, sink_input, ext, overwrite, out)?;
+            sink.write_bytes(kept, sink_input, ext, overwrite, out)?;
             return Ok(());
         }
     }

@@ -5,15 +5,70 @@ use std::process::{Command, Output};
 use tempfile::TempDir;
 
 const BIN: &str = env!("CARGO_BIN_EXE_crustyimg");
-macro_rules! fx {
-    ($n:literal) => {
-        (
-            $n,
-            include_bytes!(concat!("fixtures/kept_source/", $n)).as_slice(),
-        )
-    };
-}
 type Fx = (&'static str, &'static [u8]);
+
+const APP5_JPG: Fx = ("app5.jpg", include_bytes!("fixtures/kept_source/app5.jpg"));
+#[cfg(feature = "avif")]
+const CLEAN_AVIF: Fx = (
+    "clean.avif",
+    include_bytes!("fixtures/kept_source/clean.avif"),
+);
+const CLEAN_BMP: Fx = (
+    "clean.bmp",
+    include_bytes!("fixtures/kept_source/clean.bmp"),
+);
+const CLEAN_GIF: Fx = (
+    "clean.gif",
+    include_bytes!("fixtures/kept_source/clean.gif"),
+);
+const CLEAN_JPG: Fx = (
+    "clean.jpg",
+    include_bytes!("fixtures/kept_source/clean.jpg"),
+);
+const CLEAN_PNG: Fx = (
+    "clean.png",
+    include_bytes!("fixtures/kept_source/clean.png"),
+);
+const CLEAN_TIFF: Fx = (
+    "clean.tiff",
+    include_bytes!("fixtures/kept_source/clean.tiff"),
+);
+const CLEAN_WEBP: Fx = (
+    "clean.webp",
+    include_bytes!("fixtures/kept_source/clean.webp"),
+);
+#[cfg(feature = "avif")]
+const EXIF_AVIF: Fx = (
+    "exif.avif",
+    include_bytes!("fixtures/kept_source/exif.avif"),
+);
+const EXIF_JPG: Fx = ("exif.jpg", include_bytes!("fixtures/kept_source/exif.jpg"));
+const EXIF_TIFF: Fx = (
+    "exif.tiff",
+    include_bytes!("fixtures/kept_source/exif.tiff"),
+);
+const EXIF_WEBP: Fx = (
+    "exif.webp",
+    include_bytes!("fixtures/kept_source/exif.webp"),
+);
+const IPTC_JPG: Fx = ("iptc.jpg", include_bytes!("fixtures/kept_source/iptc.jpg"));
+const PRIVATE_PNG: Fx = (
+    "private.png",
+    include_bytes!("fixtures/kept_source/private.png"),
+);
+const TAIL_BMP: Fx = ("tail.bmp", include_bytes!("fixtures/kept_source/tail.bmp"));
+const TRUNCATED_JPG: Fx = (
+    "truncated.jpg",
+    include_bytes!("fixtures/kept_source/truncated.jpg"),
+);
+const XMP_GIF: Fx = ("xmp.gif", include_bytes!("fixtures/kept_source/xmp.gif"));
+const XMP_JPG: Fx = ("xmp.jpg", include_bytes!("fixtures/kept_source/xmp.jpg"));
+const XMP_PNG: Fx = ("xmp.png", include_bytes!("fixtures/kept_source/xmp.png"));
+const XMP_WEBP: Fx = ("xmp.webp", include_bytes!("fixtures/kept_source/xmp.webp"));
+const ZERO_AREA_GIF: Fx = (
+    "zero_area.gif",
+    include_bytes!("fixtures/kept_source/zero_area.gif"),
+);
 
 fn run(dir: &Path, args: &[&str]) -> Output {
     Command::new(BIN)
@@ -99,34 +154,34 @@ fn kept(f: Fx) {
 }
 #[test]
 fn kept_jpeg_drops_xmp() {
-    comes_out_as(fx!("xmp.jpg"), fx!("clean.jpg"), b"GPSLatitude");
+    comes_out_as(XMP_JPG, CLEAN_JPG, b"GPSLatitude");
 }
 #[test]
 fn kept_jpeg_drops_iptc() {
-    comes_out_as(fx!("iptc.jpg"), fx!("clean.jpg"), b"Paris");
+    comes_out_as(IPTC_JPG, CLEAN_JPG, b"Paris");
 }
 #[test]
 fn kept_jpeg_drops_exif() {
-    comes_out_as(fx!("exif.jpg"), fx!("clean.jpg"), b"Exif\0");
+    comes_out_as(EXIF_JPG, CLEAN_JPG, b"Exif\0");
 }
 #[test]
 fn kept_jpeg_drops_an_unknown_segment() {
-    comes_out_as(fx!("app5.jpg"), fx!("clean.jpg"), b"UNKNOWNVENDOR");
+    comes_out_as(APP5_JPG, CLEAN_JPG, b"UNKNOWNVENDOR");
 }
 #[test]
 fn kept_png_drops_xmp() {
-    comes_out_as(fx!("xmp.png"), fx!("clean.png"), b"GPSLatitude");
+    comes_out_as(XMP_PNG, CLEAN_PNG, b"GPSLatitude");
 }
 #[test]
 fn kept_png_drops_a_private_chunk() {
-    comes_out_as(fx!("private.png"), fx!("clean.png"), b"Paris");
+    comes_out_as(PRIVATE_PNG, CLEAN_PNG, b"Paris");
 }
 #[test]
 fn kept_gif_drops_xmp() {
-    comes_out_as(fx!("xmp.gif"), fx!("clean.gif"), b"GPSLatitude");
+    comes_out_as(XMP_GIF, CLEAN_GIF, b"GPSLatitude");
 }
 fn webp_ends_with_the_image(f: Fx, needle: &[u8]) {
-    let (_, clean) = fx!("clean.webp");
+    let (_, clean) = CLEAN_WEBP;
     assert!(
         has(f.1, needle),
         "{}: the fixture must hold the metadata",
@@ -150,44 +205,44 @@ fn webp_ends_with_the_image(f: Fx, needle: &[u8]) {
 }
 #[test]
 fn kept_webp_drops_xmp() {
-    webp_ends_with_the_image(fx!("xmp.webp"), b"GPSLatitude");
+    webp_ends_with_the_image(XMP_WEBP, b"GPSLatitude");
 }
 #[test]
 fn kept_webp_drops_exif() {
-    webp_ends_with_the_image(fx!("exif.webp"), b"EXIF");
+    webp_ends_with_the_image(EXIF_WEBP, b"EXIF");
 }
 #[test]
 fn a_clean_jpeg_is_kept_byte_for_byte() {
-    kept(fx!("clean.jpg"));
+    kept(CLEAN_JPG);
 }
 #[test]
 fn a_clean_png_is_kept_byte_for_byte() {
-    kept(fx!("clean.png"));
+    kept(CLEAN_PNG);
 }
 #[test]
 fn a_clean_webp_is_kept_byte_for_byte() {
-    kept(fx!("clean.webp"));
+    kept(CLEAN_WEBP);
 }
 #[test]
 fn a_clean_gif_is_kept_byte_for_byte() {
-    kept(fx!("clean.gif"));
+    kept(CLEAN_GIF);
 }
 #[test]
 fn a_clean_bmp_is_kept_byte_for_byte() {
-    kept(fx!("clean.bmp"));
+    kept(CLEAN_BMP);
 }
 #[test]
 fn a_clean_tiff_is_kept_byte_for_byte() {
-    kept(fx!("clean.tiff"));
+    kept(CLEAN_TIFF);
 }
 #[cfg(feature = "avif")]
 #[test]
 fn a_clean_avif_is_kept_byte_for_byte() {
-    kept(fx!("clean.avif"));
+    kept(CLEAN_AVIF);
 }
 #[test]
 fn a_jpeg_cut_off_in_its_scan_is_kept_byte_for_byte() {
-    kept(fx!("truncated.jpg"));
+    kept(TRUNCATED_JPG);
 }
 fn reencoded(f: Fx, needle: &[u8], a: &str) {
     assert!(
@@ -222,20 +277,20 @@ fn reencoded(f: Fx, needle: &[u8], a: &str) {
 #[cfg(feature = "avif")]
 #[test]
 fn an_avif_with_exif_is_reencoded_and_says_so() {
-    reencoded(fx!("exif.avif"), b"Exif", "an AVIF");
+    reencoded(EXIF_AVIF, b"Exif", "an AVIF");
 }
 #[test]
 fn a_tiff_with_gps_is_reencoded_and_says_so() {
-    reencoded(fx!("exif.tiff"), b"\x25\x88", "a TIFF");
+    reencoded(EXIF_TIFF, b"\x25\x88", "a TIFF");
 }
 #[test]
 fn a_bmp_with_trailing_text_is_reencoded_and_says_so() {
-    reencoded(fx!("tail.bmp"), b"Paris", "a BMP");
+    reencoded(TAIL_BMP, b"Paris", "a BMP");
 }
 #[test]
 fn a_zero_area_gif_drops_its_comment() {
-    assert!(has(fx!("zero_area.gif").1, b"Paris"));
-    for (mode, _, _, out) in optimize(fx!("zero_area.gif")) {
+    assert!(has(ZERO_AREA_GIF.1, b"Paris"));
+    for (mode, _, _, out) in optimize(ZERO_AREA_GIF) {
         assert!(
             !has(&out, b"Paris"),
             "zero_area.gif {mode}: output still contains \"Paris\""
@@ -254,7 +309,7 @@ fn step_is_applied(step: &str) {
         common::solid_png(40, 30, [255, 0, 0]),
     )
     .unwrap();
-    for f in [fx!("clean.jpg"), fx!("clean.png")] {
+    for f in [CLEAN_JPG, CLEAN_PNG] {
         std::fs::write(d.path().join(f.0), f.1).unwrap();
         let out_dir = format!("o-{}", f.0);
         let o = run(
@@ -286,7 +341,7 @@ fn an_invert_before_optimize_is_applied() {
 /// must not win: the image data alone ships.
 #[test]
 fn a_large_comment_does_not_make_a_reencode_win() {
-    let (_, clean) = fx!("clean.jpg");
+    let (_, clean) = CLEAN_JPG;
     let body = vec![b'P'; 20_000];
     let length = u16::try_from(body.len() + 2).unwrap().to_be_bytes();
     let dirty = [&clean[..2], b"\xFF\xFE", &length, &body, &clean[2..]].concat();
@@ -299,7 +354,7 @@ fn a_large_comment_does_not_make_a_reencode_win() {
 #[cfg(feature = "avif")]
 #[test]
 fn quiet_silences_the_size_note() {
-    let (name, bytes) = fx!("exif.avif");
+    let (name, bytes) = EXIF_AVIF;
     for args in [
         ["-Q", "optimize", name, "-o", "o/out.avif"],
         ["-Q", "optimize", name, "--out-dir", "o"],
@@ -326,7 +381,7 @@ fn json_says_why_the_source_was_not_kept() {
     };
     #[cfg(feature = "avif")]
     {
-        let json = report(fx!("exif.avif"));
+        let json = report(EXIF_AVIF);
         assert!(
             json.contains(
                 "\"larger_than_source\":true,\"source_not_kept\":\"metadata-not-removable\""
@@ -334,7 +389,7 @@ fn json_says_why_the_source_was_not_kept() {
             "{json}"
         );
     }
-    for f in [fx!("clean.jpg"), fx!("exif.jpg")] {
+    for f in [CLEAN_JPG, EXIF_JPG] {
         let json = report(f);
         assert!(!json.contains("source_not_kept"), "{}: {json}", f.0);
         assert!(json.contains("\"winner\":null"), "{}: {json}", f.0);
@@ -345,8 +400,8 @@ fn json_says_why_the_source_was_not_kept() {
 /// clean file's bytes.
 fn surface_ships_clean(args: impl Fn(&str) -> Vec<String>) {
     for (dirty, clean, needle) in [
-        (fx!("iptc.jpg"), fx!("clean.jpg"), b"Paris".as_slice()),
-        (fx!("xmp.png"), fx!("clean.png"), b"GPSLatitude".as_slice()),
+        (IPTC_JPG, CLEAN_JPG, b"Paris".as_slice()),
+        (XMP_PNG, CLEAN_PNG, b"GPSLatitude".as_slice()),
     ] {
         assert!(has(dirty.1, needle), "{}: the fixture", dirty.0);
         let d = TempDir::new().unwrap();
@@ -383,8 +438,8 @@ fn apply_ships_a_kept_source_without_its_metadata() {
 #[test]
 fn build_ships_a_kept_source_without_its_metadata_and_again_from_its_cache() {
     for (dirty, clean, needle) in [
-        (fx!("iptc.jpg"), fx!("clean.jpg"), b"Paris".as_slice()),
-        (fx!("xmp.png"), fx!("clean.png"), b"GPSLatitude".as_slice()),
+        (IPTC_JPG, CLEAN_JPG, b"Paris".as_slice()),
+        (XMP_PNG, CLEAN_PNG, b"GPSLatitude".as_slice()),
     ] {
         assert!(has(dirty.1, needle), "{}: the fixture", dirty.0);
         let d = TempDir::new().unwrap();
@@ -421,7 +476,7 @@ fn build_ships_a_kept_source_without_its_metadata_and_again_from_its_cache() {
 
 #[test]
 fn a_jpeg_with_an_orientation_to_bake_is_still_reencoded() {
-    let tagged = common::wrap_with_orientation_app1(fx!("clean.jpg").1, 6);
+    let tagged = common::wrap_with_orientation_app1(CLEAN_JPG.1, 6);
     for (mode, stderr, _, out) in optimize(("turned.jpg", &tagged)) {
         let size = image::load_from_memory(&out).map(|i| (i.width(), i.height()));
         // The auto path may pick a format this build cannot read back.

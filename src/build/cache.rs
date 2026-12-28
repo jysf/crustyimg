@@ -95,7 +95,7 @@ pub const CACHE_SCHEMA_VERSION: u32 = 1;
 ///
 /// Starts at 1; 0 means "a lockfile written before the epoch existed". Never
 /// reset at a release.
-pub const OUTPUT_EPOCH: u32 = 1;
+pub const OUTPUT_EPOCH: u32 = 2;
 
 /// The digest of the committed golden corpus that [`OUTPUT_EPOCH`] was recorded
 /// against (`corpus_digest` in `tests/recipe_corpus_output.rs`).

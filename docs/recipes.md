@@ -20,7 +20,7 @@ For every flag and exit code, see [`docs/cli-reference.md`](cli-reference.md).
   Downscale (long edge ≤ 2048) + auto-orient + strip metadata + smallest modern format
   that beats the **downscaled** image + reports the SSIMULACRA2 score. The downscale is the
   contract, so an already-small source above 2048px can come back larger than the original
-  (reported honestly); for an unconditional never-bigger guarantee that keeps dimensions,
+  (reported honestly); for a never-bigger guarantee that keeps dimensions,
   use `optimize`.
 - **Optimize keeping the original dimensions** **[today]**
   `crustyimg optimize hero.jpg -o hero.opt.avif` (fast, never bigger; add `--verify` for the score).

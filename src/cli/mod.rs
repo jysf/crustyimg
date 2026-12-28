@@ -307,7 +307,7 @@ pub enum Commands {
     /// The downscale to a dimension bound is the contract, so an already-small
     /// source above that bound can come back larger than the original — reported
     /// honestly ("N% larger", plus a `larger_than_source` flag in `--json`), never
-    /// hidden. For an unconditional never-bigger guarantee that keeps dimensions,
+    /// hidden. For a never-bigger guarantee that keeps dimensions,
     /// use `optimize`. A 24 MP photo finishes about as fast as a small one: the
     /// downscale happens first and the encode dominates. Large graphics that take
     /// the lossless path are the exception — there the encode is cheap, so the
@@ -609,7 +609,13 @@ pub enum MetaCommand {
         gps: bool,
     },
 
-    /// Copy metadata from one image's container to another's.
+    /// Copy EXIF and the colour profile from one JPEG onto another.
+    ///
+    /// Use it after an encode, which drops all metadata: `crustyimg meta copy --from <in> --to <out> -y`.
+    ///
+    /// All of the EXIF is copied, its GPS location and orientation tag included. An encode
+    /// has already turned the image upright, so if the source was tagged as rotated, viewers
+    /// turn the copy a second time. XMP and IPTC are not copied.
     Copy {
         #[arg(long)]
         from: String,

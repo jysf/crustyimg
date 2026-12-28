@@ -161,7 +161,7 @@ crustyimg thumbnail photo.jpg --size 200 --square -o thumb.jpg
 # metadata, and report the SSIMULACRA2 score. Size-insensitive — a 24 MP photo is as
 # fast as a small one. The downscale is the contract, so an already-small source above
 # 2048px can come back larger than the original (reported honestly as "N% larger"); for
-# an unconditional never-bigger guarantee that keeps dimensions, use `optimize` below.
+# a never-bigger guarantee that keeps dimensions, use `optimize` below.
 crustyimg web photo.jpg -o out.avif
 crustyimg web photo.jpg --max 1200 -o out.avif    # override the downscale bound
 

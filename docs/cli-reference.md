@@ -142,7 +142,7 @@ would otherwise read a false-perfect match. Size-insensitive: a 24 MP photo fini
 as fast as a small one because it downscales first. The downscale to a dimension bound is
 the contract, so an already-small source **above** that bound can come back **larger than
 the original** — that is reported honestly (`N% larger`, and a `larger_than_source` flag in
-`--json`), not hidden. For an *unconditional* never-bigger guarantee that keeps dimensions,
+`--json`), not hidden. For a never-bigger guarantee that keeps dimensions,
 use **`optimize`**. Equivalent to `apply --recipe web`. `--max` overrides the downscale
 bound; `-o`/`--format`, or a `--name-template` extension, pin the output format (bypassing the auto-decision).
 ```sh
@@ -154,9 +154,8 @@ crustyimg web *.jpg --out-dir web/
 ### `optimize <INPUT...> [--max N] [--verify] [--target T | --ssim S | --max-size SIZE]`
 The keep-dimensions byte-primitive: auto-orient + strip metadata + a **fast
 fixed-quality** re-encode that picks the smallest modern format beating the source and
-**never ships a same-format file larger than the source** — the guarantee holds whether
-`optimize` picks the format itself or `-o`/`--format` pins one (a pinned re-encode that
-would not beat the source keeps the source bytes instead, and says so on stderr).
+**never ships a same-format file larger than the source** — the guarantee holds whether `optimize` picks the format itself or `-o`/`--format` pins one (when a re-encode would
+not beat the source, the source's own image data is kept instead, with any metadata removed, and stderr says so).
 Dimensions are preserved by default (`--max` optionally bounds the long edge). The default
 is lean and **score-free**; opt into the perceptual searches or a proof-of-quality readout
 as needed:
@@ -169,9 +168,11 @@ as needed:
 | `--ssim <0-100>` | Opt into a perceptual search at a specific SSIMULACRA2 score. |
 | `--max-size <SIZE>` | Fit under a byte budget (e.g. `200KB`); lowers quality, then dimensions. |
 
-Two cases it can still ship larger, both because the raw source bytes are not a *valid*
-output to fall back to: stripping metadata or baking orientation forces a re-encode that
-cannot beat an already-tight source (leaked EXIF/GPS, a wrong orientation); and an SVG,
+It is never bigger, except when the source can't be kept. The source can't be kept when baking the orientation, or
+a step you asked for, changed the picture; when it carries metadata crustyimg can't remove from that format (AVIF,
+TIFF, BMP), or can't be checked for any, in which case the clean re-encode ships even if it is larger, with a note
+giving the difference (`--json` adds `source_not_kept`); and when it is
+an SVG,
 HEIC, or RAW input, where `source_format`/`--json`'s `source_format` name a raster stand-in
 for a container `optimize` did not itself produce (SVG is XML text; HEIC is an
 ISOBMFF/HEIF container; a RAW file's `source_format` names its *embedded preview's*

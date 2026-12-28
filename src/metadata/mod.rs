@@ -20,6 +20,9 @@
 //! [`MetadataError::UnsupportedFormat`]. The read side stays `kamadak-exif`
 //! elsewhere; this module is the write half.
 
+// What a kept source file may ship. Only the native command line asks.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod keep;
 mod tiff;
 
 use ::image::ImageFormat;

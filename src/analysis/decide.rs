@@ -358,13 +358,17 @@ pub struct ExplainTrace {
     /// (not [`crate::image::SourceContainer`]) so this module stays free of a
     /// `crate::image` dependency.
     pub source_container_label: Option<&'static str>,
+    /// Why the source could not ship although its pixels are unchanged and nothing
+    /// was smaller: `"metadata-not-removable"` or `"container-not-checkable"`. Set
+    /// only when the output is larger than the source. `None` on every other run.
+    pub source_not_kept: Option<&'static str>,
 }
 
 impl ExplainTrace {
     /// Savings as a whole-percent integer: positive when the output is smaller,
     /// **negative when it is larger** (`0` only for an empty source or an exact
-    /// break-even). A larger output is never clamped to `0` — the metadata-forced
-    /// fallback (SPEC-084) can ship a re-encode that could not beat the source, and
+    /// break-even). A larger output is never clamped to `0` — the fallback
+    /// re-encode (SPEC-084) can ship an output that could not beat the source, and
     /// the report must tell the truth about that (see [`Self::size_delta_phrase`]).
     pub fn savings_percent(&self) -> i64 {
         if self.source_bytes == 0 {
@@ -379,7 +383,7 @@ impl ExplainTrace {
     /// True only when a correct output had to ship despite not beating the source:
     /// `web` downscales to a dimension bound, so an already-small, heavily-compressed
     /// source above that bound can re-encode larger (SPEC-090); `optimize` hits this
-    /// only on the rare metadata-forced re-encode (SPEC-084). `false` at an exact
+    /// only when the source could not ship (SPEC-084). `false` at an exact
     /// break-even or for an empty source. This is the case the `web` "never bigger"
     /// wording must not paper over — see [`Self::write_json`]'s `larger_than_source`
     /// flag and DEC-075.
@@ -420,6 +424,12 @@ impl ExplainTrace {
                 self.out_bytes,
                 self.size_delta_phrase(),
             ),
+            None if self.out_bytes < self.source_bytes => format!(
+                "kept {} without its metadata ({} \u{2192} {} B, already optimal)",
+                self.source_label(),
+                self.source_bytes,
+                self.out_bytes,
+            ),
             None => format!(
                 "kept {} ({} B, already optimal)",
                 self.source_label(),
@@ -431,17 +441,23 @@ impl ExplainTrace {
     /// One-line reason for the outcome (used by both renderers). Mode-aware: the
     /// default (fast) path has no perceptual *target*, so it never claims one was
     /// "met" (SPEC-084) — it picks the smallest re-encode that beats the source by
-    /// bytes. A forced winner that could NOT beat the source (metadata stripped /
-    /// orientation baked, so the raw source could not ship) is named as such.
+    /// bytes. A forced winner that could NOT beat the source (the source could not
+    /// ship) is named as such.
     fn win_reason(&self) -> String {
         match self.winner {
             Some(i) => {
                 let fmt = format_name(self.candidates[i].fmt);
                 if self.out_bytes >= self.source_bytes {
+                    // With `source_not_kept` set the picture is unchanged, so
+                    // a baked orientation was not the cause.
+                    let cause = if self.source_not_kept.is_some() {
+                        ""
+                    } else {
+                        " (orientation baked)"
+                    };
                     format!(
                         "shipped the smallest correct re-encode ({fmt}); no candidate beat the \
-                         source, but the source could not ship unchanged (metadata stripped / \
-                         orientation baked)"
+                         source, but the source could not ship unchanged{cause}"
                     )
                 } else {
                     match self.mode {
@@ -453,6 +469,9 @@ impl ExplainTrace {
                         ),
                     }
                 }
+            }
+            None if self.out_bytes < self.source_bytes => {
+                "kept the source without its metadata — no candidate beat it".to_owned()
             }
             None => match self.mode {
                 Mode::Fast => "kept source — no candidate beat it".to_owned(),
@@ -576,6 +595,9 @@ impl ExplainTrace {
         // `savings_percent`. Placed before `ssim`/`timing` so their order is stable.
         if self.exceeds_source() {
             write!(w, ",\"larger_than_source\":true")?;
+        }
+        if let Some(why) = self.source_not_kept {
+            write!(w, ",\"source_not_kept\":\"{why}\"")?;
         }
         // The SSIMULACRA2 readout rides the JSON only when it was actually measured
         // (`web` / `optimize --verify`); omitting it otherwise keeps a non-verify
@@ -1012,6 +1034,7 @@ mod tests {
             scored_source_depth: None,
             timing: None,
             source_container_label: None,
+            source_not_kept: None,
         }
     }
 
@@ -1206,6 +1229,43 @@ mod tests {
                 .contains("savings_percent\":-20"),
             "JSON savings_percent must be honestly negative"
         );
+    }
+
+    /// The reason a source was not kept follows the flag it explains, and both
+    /// keys are absent on every other run. The command line can't produce the
+    /// "not checkable" value from a file it can decode, so it is pinned here.
+    #[test]
+    fn source_not_kept_is_reported_only_when_set() {
+        let mut t = sample_trace();
+        t.out_bytes = 12_000;
+        let render = |t: &ExplainTrace| {
+            let mut j = Vec::new();
+            t.write_json(&mut j).unwrap();
+            String::from_utf8(j).unwrap()
+        };
+        assert!(!render(&t).contains("source_not_kept"));
+        t.source_not_kept = Some("container-not-checkable");
+        assert!(render(&t).contains(
+            "\"larger_than_source\":true,\"source_not_kept\":\"container-not-checkable\""
+        ));
+    }
+
+    /// A kept file smaller than the source is reported as cleaned, not as unchanged.
+    #[test]
+    fn a_kept_source_that_lost_its_metadata_says_so() {
+        let mut t = sample_trace();
+        t.winner = None;
+        t.out_bytes = 9_000;
+        assert_eq!(
+            t.summary_line(),
+            "kept png without its metadata (10000 \u{2192} 9000 B, already optimal)"
+        );
+        assert_eq!(
+            t.win_reason(),
+            "kept the source without its metadata — no candidate beat it"
+        );
+        t.out_bytes = 10_000;
+        assert_eq!(t.summary_line(), "kept png (10000 B, already optimal)");
     }
 
     // ── SPEC-090: the `larger_than_source` audit signal (DEC-075) ────────────────

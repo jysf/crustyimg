@@ -247,7 +247,7 @@ otherwise read a false-perfect match for a depth reduction it cannot see (`ssim 
 — SPEC-125, DEC-097). The downscale to a dimension bound is the contract, so an
 already-small source **above** that bound can re-encode **larger than the original** —
 reported honestly (`N% larger`, plus a `larger_than_source` flag in `--json`), never
-hidden (SPEC-090, DEC-075). For an *unconditional* never-bigger guarantee that keeps
+hidden (SPEC-090, DEC-075). For a never-bigger guarantee that keeps
 dimensions, use **`optimize`**. Size-insensitive (a 24 MP photo finishes as fast as a
 small one because it downscales first). Equivalent to `apply --recipe web`. `-o`/`--format`
 pin the output format (bypassing the auto-decision + score).
@@ -258,7 +258,8 @@ Multi-input `--out-dir` fan-out (sequential; partial failure → exit 6; missing
 The **keep-dimensions byte-primitive**. By DEFAULT (no flags) it runs the **fast
 fixed-quality decision** (SPEC-084, DEC-069): auto-orient + strip metadata + a single
 fixed-quality encode that picks the smallest modern format beating the source and
-**never ships a larger file** — no perceptual search. Dimensions are **preserved**
+**never ships a larger file** (except when the source carries metadata
+crustyimg can't remove from that format, or its orientation is baked) — no perceptual search. Dimensions are **preserved**
 (`--max N` optionally bounds the long edge). The default is lean and **score-free**
 (scoring a full-resolution winner is too costly to run unconditionally); **`--verify`**
 opts in to a single **SSIMULACRA2** readout for this run (reported on the summary and
