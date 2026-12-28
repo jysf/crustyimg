@@ -66,6 +66,7 @@ dimensions, such as a watermark, was lost.
 - The size a re-encode must beat is the size of the kept file, not of the user's file.
 - A new image format, or a new part of an old one, is re-encoded until someone adds it to the list.
 - Orientation tags in WebP go with the rest of the metadata, as a re-encode already did.
+- A second copy of a chunk that may appear only once means the file can't be checked, so it is re-encoded.
 - Bytes hidden inside the coded image data are not seen.
 
 ## Validation

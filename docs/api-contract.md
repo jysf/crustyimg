@@ -259,7 +259,7 @@ The **keep-dimensions byte-primitive**. By DEFAULT (no flags) it runs the **fast
 fixed-quality decision** (SPEC-084, DEC-069): auto-orient + strip metadata + a single
 fixed-quality encode that picks the smallest modern format beating the source and
 **never ships a larger file** (except when the source carries metadata
-crustyimg can't remove from that format, or its orientation is baked) — no perceptual search. Dimensions are **preserved**
+crustyimg can't remove from that format, its orientation is baked, or a step changed the picture) — no perceptual search. Dimensions are **preserved**
 (`--max N` optionally bounds the long edge). The default is lean and **score-free**
 (scoring a full-resolution winner is too costly to run unconditionally); **`--verify`**
 opts in to a single **SSIMULACRA2** readout for this run (reported on the summary and

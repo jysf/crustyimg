@@ -4112,7 +4112,11 @@ fn optimize_verify_reports_score() {
     }
 
     let dir = tempfile::tempdir().unwrap();
-    let in_path = write_bytes(&dir, "photo.jpg", &common::jpeg_with_exif(256, 256));
+    // Two Adobe segments force a re-encode: a source that can be kept is, and
+    // there is nothing to score. The pixels stay put, so `diff` below compares the
+    // same picture; it would not apply an Orientation tag.
+    let src = with_two_adobe_segments(&common::jpeg_with_exif(256, 256));
+    let in_path = write_bytes(&dir, "photo.jpg", &src);
     let out_dir = dir.path().join("out");
 
     // Human summary (default reporter) must carry the ssim readout.
@@ -4138,6 +4142,12 @@ fn optimize_verify_reports_score() {
         stderr_str(&summary)
     );
 
+    assert!(
+        !stderr_str(&summary).contains("kept jpeg"),
+        "the source must not be kept: {}",
+        stderr_str(&summary)
+    );
+
     // JSON explain must carry the score too; capture the machine-readable value.
     let json_out = Command::new(BIN)
         .args([
@@ -4157,6 +4167,10 @@ fn optimize_verify_reports_score() {
         stderr_str(&json_out)
     );
     let json = stdout_str(&json_out);
+    assert!(
+        !json.contains("\"winner\":null"),
+        "a re-encode must ship: {json}"
+    );
     let ssim = json_number(&json, "ssim")
         .unwrap_or_else(|| panic!("`--verify --explain=json` must carry an ssim field: {json}"));
     assert!(
@@ -4167,7 +4181,8 @@ fn optimize_verify_reports_score() {
     // Independently score the shipped output against the input via `diff` — the
     // `--verify` readout must match it within tolerance (they measure the same
     // degradation; the tolerance covers the decode/rounding paths).
-    let (out_path, _) = optimize_single_output(&out_dir);
+    let (out_path, bytes) = optimize_single_output(&out_dir);
+    assert_ne!(bytes, src, "the source must not be kept");
     let diff = Command::new(BIN)
         .args([
             "diff",
@@ -4596,6 +4611,26 @@ fn optimize_max_size_still_budget() {
     );
 }
 
+/// A gradient saved at a low quality, with an ICC profile and Orientation 2 (a
+/// mirror). Baking the mirror forces a re-encode, and the higher quality it is
+/// re-encoded at makes it larger than this source.
+#[cfg(not(any(feature = "avif", feature = "webp-lossy")))]
+fn mirrored_low_quality_jpeg_with_icc() -> Vec<u8> {
+    let pixels = image::load_from_memory(&common::gradient_jpeg(200, 150)).unwrap();
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 50)
+        .encode_image(&pixels)
+        .unwrap();
+    common::wrap_with_orientation_app1(&common::jpeg_with_icc(&jpeg), 2)
+}
+
+/// `jpeg` with two Adobe colour segments, both saying `YCbCr`, so it decodes to
+/// the same pixels.
+fn with_two_adobe_segments(jpeg: &[u8]) -> Vec<u8> {
+    let adobe = b"\xFF\xEE\x00\x0EAdobe\x00\x64\x00\x00\x00\x00\x01";
+    [&jpeg[..2], adobe, adobe, &jpeg[2..]].concat()
+}
+
 /// A metadata-carrying, detailed LOSSY source must ship a compact LOSSY re-encode —
 /// never a lossless WebP/PNG blow-up (SPEC-084 never-bigger, Finding 1). The source is
 /// a detailed gradient JPEG carrying an ICC profile, so the raw bytes can't pass
@@ -4615,7 +4650,11 @@ fn optimize_max_size_still_budget() {
 #[test]
 fn optimize_detailed_icc_source_ships_lossy_disposition() {
     let dir = tempfile::tempdir().unwrap();
-    let src = common::detailed_jpeg_with_icc(256, 256);
+    // Two Adobe segments mean the file can't be checked, so it is never kept. An
+    // Orientation tag would force the re-encode too, but any EXIF classifies the
+    // source as a camera photo, and this must get there from its content.
+    let src = with_two_adobe_segments(&common::detailed_jpeg_with_icc(256, 256));
+    assert_eq!(common::orientation_of(&src), None, "no EXIF in the source");
     let in_path = write_bytes(&dir, "detailed_icc.jpg", &src);
     let out_dir = dir.path().join("out");
 
@@ -4639,7 +4678,11 @@ fn optimize_detailed_icc_source_ships_lossy_disposition() {
     // would pin the codec set, not the guarantee.)
     assert!(
         !json.contains("\"winner\":null"),
-        "a metadata-carrying source cannot pass through — something must ship: {json}"
+        "a source that can't be checked cannot pass through — something must ship: {json}"
+    );
+    assert!(
+        json.contains("\"class\":\"photograph\""),
+        "the detailed content must classify as a photograph: {json}"
     );
     assert!(
         json.contains("\"disposition\":\"lossy\""),
@@ -4651,6 +4694,7 @@ fn optimize_detailed_icc_source_ships_lossy_disposition() {
     );
 
     let (out_path, bytes) = optimize_single_output(&out_dir);
+    assert_ne!(bytes, src, "the source must not be kept");
 
     // The byte-level guard is the report's HONESTY, checked against the file on disk
     // (SPEC-109 AC-5). The bound this replaces was self-referential — a lossless WebP
@@ -5168,11 +5212,11 @@ fn web_reads_raw_input() {
 #[test]
 fn web_output_larger_than_original_is_surfaced() {
     let dir = tempfile::tempdir().unwrap();
-    // A small, simple, already near-optimally-compressed JPEG carrying an ICC
-    // profile: `web` must strip it (DEC-017), and the fixed-quality re-encode this
-    // leg's lossless-only shortlist falls back to (no lossy codec is built) has no
-    // room to beat a source this close to optimal already.
-    let src = common::jpeg_with_icc(&common::gradient_jpeg(200, 150));
+    // A small, simple, already tightly compressed JPEG carrying an ICC profile
+    // and Orientation 2: `web` must bake the mirror, so the source can't be kept,
+    // and the fixed-quality re-encode this leg's lossless-only shortlist falls
+    // back to (no lossy codec is built) can't get down to the source's size.
+    let src = mirrored_low_quality_jpeg_with_icc();
     let in_path = write_bytes(&dir, "tiny_big.jpg", &src);
     let out_dir = dir.path().join("out");
 
@@ -5213,6 +5257,12 @@ fn web_output_larger_than_original_is_surfaced() {
     // stdout), so a human is told the flagship shrink verb shipped a bigger file.
     let err = stderr_str(&out);
     assert!(
+        !json.contains("\"winner\":null")
+            && !err.contains("without its metadata")
+            && err.contains("orientation baked"),
+        "the source must not be kept: {json} {err}"
+    );
+    assert!(
         err.contains("note:") && err.contains("larger than the"),
         "stderr must carry an explicit larger-than-source note: {err}"
     );
@@ -5232,7 +5282,7 @@ fn web_output_larger_than_original_is_surfaced() {
 #[test]
 fn web_larger_than_original_noted_on_default_channel() {
     let dir = tempfile::tempdir().unwrap();
-    let src = common::jpeg_with_icc(&common::gradient_jpeg(200, 150));
+    let src = mirrored_low_quality_jpeg_with_icc();
     let in_path = write_bytes(&dir, "tiny_big.jpg", &src);
     let out_dir = dir.path().join("out");
 
@@ -5247,6 +5297,12 @@ fn web_larger_than_original_noted_on_default_channel() {
         .unwrap();
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_str(&out));
     let err = stderr_str(&out);
+    assert!(
+        !err.contains("kept jpeg")
+            && !err.contains("without its metadata")
+            && err.contains("orientation baked"),
+        "the source must not be kept: {err}"
+    );
     assert!(err.contains("larger"), "summary must read 'larger': {err}");
     assert!(
         err.contains("note:"),

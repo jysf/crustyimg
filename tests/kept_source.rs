@@ -337,6 +337,32 @@ fn an_invert_before_optimize_is_applied() {
     step_is_applied("op = \"invert\"");
 }
 
+/// A source that can't ship because a step changed it says so when the output is
+/// larger.
+#[test]
+fn a_larger_output_after_a_step_names_the_step() {
+    let d = TempDir::new().unwrap();
+    let (name, bytes) = CLEAN_JPG;
+    std::fs::write(d.path().join(name), bytes).unwrap();
+    let o = run(
+        d.path(),
+        &[
+            "optimize",
+            name,
+            "--max",
+            "159",
+            "--out-dir",
+            "o",
+            "--explain",
+        ],
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    let out = std::fs::read(only_file(&d.path().join("o"))).unwrap();
+    assert!(out.len() > bytes.len(), "the output must be larger");
+    let named = err(&o).matches("(a step changed the picture)").count();
+    assert_eq!(named, 2, "the reason and the note: {}", err(&o));
+}
+
 /// A re-encode that is smaller than the file, but larger than the image inside it,
 /// must not win: the image data alone ships.
 #[test]

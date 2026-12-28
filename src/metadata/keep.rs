@@ -5,8 +5,9 @@
 //! hold absolute offsets, so they are only checked: clean files are kept as they are.
 //!
 //! An allow-list, not a deny-list: a block this module has never heard of is dropped
-//! or refused, never kept. The input is untrusted, so every read is bounds-checked
-//! and a file that does not parse to its end is never kept.
+//! or refused, never kept. So is a second copy of a part that may appear only once.
+//! The input is untrusted, so every read is bounds-checked and a file that does not
+//! parse to its end is never kept.
 //!
 //! Nothing here decodes pixels.
 //!
@@ -265,11 +266,17 @@ fn png(b: &[u8]) -> Checked<Vec<u8>> {
     let mut out = Vec::with_capacity(b.len());
     out.extend_from_slice(take(b, 0, 8)?);
     let mut at = 8;
+    // Only the image data and the frame controls of an animation may repeat. A
+    // second copy of anything else could carry bytes no decoder reads.
+    let mut seen: HashSet<&[u8]> = HashSet::new();
     loop {
         let len = size(be(b, at, 4)?)?;
         let kind = take(b, at + 4, 4)?;
         let whole = take(b, at, len.checked_add(12).ok_or(CannotCheck)?)?;
         if png_chunk_is_image_data(kind, len) {
+            if !matches!(kind, b"IDAT" | b"fdAT" | b"fcTL") && !seen.insert(kind) {
+                return Err(CannotCheck);
+            }
             out.extend_from_slice(whole);
         } else if kind.first().is_some_and(u8::is_ascii_uppercase) {
             // An unknown chunk that a decoder may not skip, or a malformed known one.
@@ -307,6 +314,8 @@ fn webp_chunks(b: &[u8], in_frame: bool) -> Checked<Vec<u8>> {
     let mut at = 0;
     // `VP8X` comes first, then one `ANIM`, then the frames.
     let (mut extended, mut animated) = (false, false);
+    // One picture and one alpha plane, here or in each frame.
+    let (mut picture, mut alpha) = (false, false);
     while at < b.len() {
         let kind = take(b, at, 4)?;
         let len = size(le(b, at + 4, 4)?)?;
@@ -316,7 +325,14 @@ fn webp_chunks(b: &[u8], in_frame: bool) -> Checked<Vec<u8>> {
             return Err(CannotCheck);
         }
         let kept: Option<Vec<u8>> = match kind {
-            b"VP8 " | b"VP8L" | b"ALPH" => Some(body.to_vec()),
+            b"VP8 " | b"VP8L" if !picture => {
+                picture = true;
+                Some(body.to_vec())
+            }
+            b"ALPH" if !alpha => {
+                alpha = true;
+                Some(body.to_vec())
+            }
             b"VP8X" if !in_frame && at == 0 && len == 10 => {
                 extended = true;
                 let flags = byte(body, 0)? & !VP8X_NOT_IMAGE;
@@ -333,7 +349,7 @@ fn webp_chunks(b: &[u8], in_frame: bool) -> Checked<Vec<u8>> {
                 frame.extend(webp_chunks(span(body, 16, body.len())?, true)?);
                 Some(frame)
             }
-            b"VP8X" | b"ANIM" | b"ANMF" => return Err(CannotCheck),
+            b"VP8 " | b"VP8L" | b"ALPH" | b"VP8X" | b"ANIM" | b"ANMF" => return Err(CannotCheck),
             _ => None,
         };
         if let Some(body) = kept {
@@ -1273,6 +1289,137 @@ mod tests {
                 "{what}"
             );
         }
+    }
+
+    /// A frame of an animated WebP holding `chunks`.
+    fn webp_frame(chunks: &[Vec<u8>]) -> Vec<u8> {
+        riff_chunk(b"ANMF", &[&[0; 16][..], &chunks.concat()].concat())
+    }
+
+    /// A WebP or PNG chunk that may appear once, appearing twice.
+    #[test]
+    fn a_second_copy_of_a_one_time_chunk_cannot_be_checked() {
+        let header = riff_chunk(b"VP8X", &[0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let anim = riff_chunk(b"ANIM", &[0; 6]);
+        let lossy = riff_chunk(b"VP8 ", b"pixels");
+        let lossless = riff_chunk(b"VP8L", b"pixels");
+        let alpha = riff_chunk(b"ALPH", b"alpha!");
+        let animated =
+            |chunks: &[Vec<u8>]| webp_file(&[header.clone(), anim.clone(), webp_frame(chunks)]);
+        let still = |chunks: &[Vec<u8>]| webp_file(chunks);
+        for (what, twice) in [
+            ("VP8 twice", [&lossy, &lossy]),
+            ("VP8L twice", [&lossless, &lossless]),
+            ("VP8 and VP8L", [&lossy, &lossless]),
+            ("ALPH twice", [&alpha, &alpha]),
+        ] {
+            let once = [twice[0].clone()];
+            let twice = [twice[0].clone(), twice[1].clone()];
+            for (place, one, two) in [
+                ("top level", still(&once), still(&twice)),
+                ("in a frame", animated(&once), animated(&twice)),
+            ] {
+                let format = ImageFormat::WebP;
+                assert_eq!(image_data_only(&one, format), Kept::AsIs, "{what}, {place}");
+                assert_eq!(
+                    image_data_only(&two, format),
+                    Kept::No(CannotCheck),
+                    "{what}, {place}"
+                );
+            }
+        }
+
+        // 33 is the end of the signature and `IHDR`; `PNG` has its own `PLTE`.
+        let header = &PNG[8..33];
+        let no_palette = [&PNG[..33], &PNG[69..]].concat();
+        for (what, base, one) in [
+            ("IHDR", PNG.to_vec(), header.to_vec()),
+            ("PLTE", no_palette, chunk(b"PLTE", &[0; 3])),
+        ] {
+            let once = if what == "IHDR" {
+                base.clone()
+            } else {
+                insert(&base, 33, &one)
+            };
+            let twice = insert(&once, 33, &one);
+            assert_eq!(
+                image_data_only(&once, ImageFormat::Png),
+                Kept::AsIs,
+                "{what}"
+            );
+            assert_eq!(
+                image_data_only(&twice, ImageFormat::Png),
+                Kept::No(CannotCheck),
+                "{what}"
+            );
+        }
+        for (kind, len) in [
+            (b"tRNS", 3),
+            (b"gAMA", 4),
+            (b"cICP", 4),
+            (b"cLLI", 4),
+            (b"cHRM", 32),
+            (b"sRGB", 1),
+            (b"mDCV", 24),
+            (b"sBIT", 3),
+            (b"bKGD", 1),
+            (b"pHYs", 9),
+            (b"acTL", 8),
+        ] {
+            let one = chunk(kind, &vec![0; len]);
+            let once = insert(PNG, 33, &one);
+            let twice = insert(&once, 33, &one);
+            let what = String::from_utf8_lossy(kind);
+            assert_eq!(
+                image_data_only(&once, ImageFormat::Png),
+                Kept::AsIs,
+                "{what}"
+            );
+            assert_eq!(
+                image_data_only(&twice, ImageFormat::Png),
+                Kept::No(CannotCheck),
+                "{what}"
+            );
+        }
+    }
+
+    /// The chunks an animation repeats stay allowed.
+    #[test]
+    fn repeated_frame_chunks_are_kept() {
+        let idat = &PNG[69..PNG.len() - 12];
+        let control = chunk(b"fcTL", &[0; 26]);
+        let data = chunk(b"fdAT", b"\0\0\0\x01pixels");
+        let animated_png = [
+            &PNG[..33],
+            &chunk(b"acTL", &[0; 8]),
+            &PNG[33..69],
+            &control,
+            idat,
+            idat,
+            &control,
+            &data,
+            &data,
+            &control,
+            &data,
+            &PNG[PNG.len() - 12..],
+        ]
+        .concat();
+        assert_eq!(image_data_only(&animated_png, ImageFormat::Png), Kept::AsIs);
+
+        let frame = webp_frame(&[
+            riff_chunk(b"ALPH", b"alpha!"),
+            riff_chunk(b"VP8 ", b"pixels"),
+        ]);
+        let animated_webp = webp_file(&[
+            riff_chunk(b"VP8X", &[0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            riff_chunk(b"ANIM", &[0; 6]),
+            frame.clone(),
+            frame,
+        ]);
+        assert_eq!(
+            image_data_only(&animated_webp, ImageFormat::WebP),
+            Kept::AsIs
+        );
     }
 
     /// Every cut and a wide set of corrupt lengths: no panic, and no cut-off file

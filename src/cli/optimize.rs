@@ -1211,9 +1211,9 @@ fn optimize_decide_one(
         }
     };
 
-    // The pipeline consumes `img`, so keep the source pixels to compare against.
-    // An adopted source (SVG, HEIC, RAW) never ships, so it needs no copy.
-    let source_pixels = source_container.is_native().then(|| img.pixels().clone());
+    // The pipeline consumes `img`, so keep the source to compare against. An
+    // adopted source (SVG, HEIC, RAW) never ships, so it needs no copy.
+    let source = source_container.is_native().then(|| img.clone());
 
     let run = pipeline.run_with(img, on_refusal)?;
     let skipped = run.skipped;
@@ -1223,7 +1223,17 @@ fn optimize_decide_one(
     // and the file is really of the format it reports; then only its image data
     // ships. The pinned-path guard (`ops::write_pixel_output`) applies the same
     // two tests and the same walker.
-    let unchanged = source_pixels.is_some_and(|source| *out_img.pixels() == source);
+    let unchanged = source
+        .as_ref()
+        .is_some_and(|source| out_img.pixels() == source.pixels());
+    // Whether a step changed the picture, beyond baking its orientation: what a
+    // larger output is blamed on.
+    let step_changed_picture = match source {
+        Some(source) if !unchanged => {
+            out_img.pixels() != auto_orient_prefix()?.run(source)?.pixels()
+        }
+        _ => false,
+    };
     let (kept, not_kept) = match unchanged.then(|| image_data_only(&raw, source_format)) {
         Some(Kept::AsIs) => (Some(raw), None),
         Some(Kept::Rebuilt(bytes)) => (Some(bytes), None),
@@ -1391,6 +1401,7 @@ fn optimize_decide_one(
         source_not_kept: not_kept
             .filter(|_| out_bytes > source_bytes)
             .map(NotKept::report_key),
+        step_changed_picture,
     };
 
     Ok(DecideOne {
@@ -1590,11 +1601,15 @@ fn emit_optimize_report(
                     source_not_kept_note(t.out_bytes, t.source_bytes, t.source_format, why)
                 );
             } else if t.exceeds_source() {
+                let cause = if t.step_changed_picture {
+                    "a step changed the picture"
+                } else {
+                    "orientation baked / the source is not an image file of the format being written"
+                };
                 eprintln!(
                     "{label}: note: shipped {} B, larger than the {} B source ({}% larger) — the \
-                     source could not ship unchanged (orientation baked / \
-                     resized to the requested bound / the source is not an image file of the \
-                     format being written), so the smallest correct output was kept",
+                     source could not ship unchanged ({cause}), so the smallest correct output \
+                     was kept",
                     t.out_bytes,
                     t.source_bytes,
                     -t.savings_percent(),

@@ -225,7 +225,8 @@ These affect Rust code that uses the library. The CLI is unchanged by them.
   `CliError::{WatermarkAssetUnreadable, InputIsAFolder, UnstorableAlpha, OutputOverlap,
   OutputInCacheDir, OutputOutsideTree}`. A glob that matches no image is now `NoImagesMatched`, not
   `NotFound`.
-- **Library only: `ExplainTrace` has a `source_not_kept` field.** Code that builds one adds `source_not_kept: None`.
+- **Library only: `ExplainTrace` has `source_not_kept` and `step_changed_picture` fields.** Code that builds one
+  adds `source_not_kept: None` and `step_changed_picture: false`.
 
 ## [0.8.2] - 2026-10-31
 

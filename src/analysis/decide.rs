@@ -362,6 +362,9 @@ pub struct ExplainTrace {
     /// was smaller: `"metadata-not-removable"` or `"container-not-checkable"`. Set
     /// only when the output is larger than the source. `None` on every other run.
     pub source_not_kept: Option<&'static str>,
+    /// A step changed the picture, beyond baking its orientation. It is why the
+    /// source could not ship, and the reason names it. Not in the JSON.
+    pub step_changed_picture: bool,
 }
 
 impl ExplainTrace {
@@ -452,6 +455,8 @@ impl ExplainTrace {
                     // a baked orientation was not the cause.
                     let cause = if self.source_not_kept.is_some() {
                         ""
+                    } else if self.step_changed_picture {
+                        " (a step changed the picture)"
                     } else {
                         " (orientation baked)"
                     };
@@ -1035,6 +1040,7 @@ mod tests {
             timing: None,
             source_container_label: None,
             source_not_kept: None,
+            step_changed_picture: false,
         }
     }
 
@@ -1220,6 +1226,17 @@ mod tests {
             h.contains("could not ship unchanged"),
             "the reason must explain the forced re-encode: {h}"
         );
+        assert!(h.contains("unchanged (orientation baked)"), "{h}");
+
+        trace.step_changed_picture = true;
+        let mut human = Vec::new();
+        trace.render_human(&mut human).unwrap();
+        let h = String::from_utf8(human).unwrap();
+        assert!(
+            h.contains("unchanged (a step changed the picture)"),
+            "a step's change must be named: {h}"
+        );
+        trace.step_changed_picture = false;
 
         let mut json = Vec::new();
         trace.write_json(&mut json).unwrap();
