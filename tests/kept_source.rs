@@ -1,0 +1,446 @@
+//! A source file that `optimize` keeps ships its image data and nothing else.
+mod common;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use tempfile::TempDir;
+
+const BIN: &str = env!("CARGO_BIN_EXE_crustyimg");
+macro_rules! fx {
+    ($n:literal) => {
+        (
+            $n,
+            include_bytes!(concat!("fixtures/kept_source/", $n)).as_slice(),
+        )
+    };
+}
+type Fx = (&'static str, &'static [u8]);
+
+fn run(dir: &Path, args: &[&str]) -> Output {
+    Command::new(BIN)
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap()
+}
+fn has(bytes: &[u8], needle: &[u8]) -> bool {
+    bytes.windows(needle.len()).any(|w| w == needle)
+}
+fn err(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+/// Run in both modes; returns (mode, stderr, extension, bytes).
+fn optimize(f: (&str, &[u8])) -> Vec<(&'static str, String, String, Vec<u8>)> {
+    let d = TempDir::new().unwrap();
+    std::fs::write(d.path().join(f.0), f.1).unwrap();
+    let pinned = format!("p/{}", f.0);
+    std::fs::create_dir(d.path().join("p")).unwrap();
+    let mut got = Vec::new();
+    for (mode, dir, args) in [
+        ("pinned", "p", ["optimize", f.0, "-o", &pinned]),
+        ("auto", "a", ["optimize", f.0, "--out-dir", "a"]),
+    ] {
+        let o = run(d.path(), &args);
+        assert_eq!(o.status.code(), Some(0), "{} {mode}: {}", f.0, err(&o));
+        let out = only_file(&d.path().join(dir));
+        got.push((
+            mode,
+            err(&o),
+            out.extension().unwrap().to_string_lossy().into_owned(),
+            std::fs::read(out).unwrap(),
+        ));
+    }
+    got
+}
+fn comes_out_as(dirty: Fx, clean: Fx, needle: &[u8]) {
+    assert!(
+        has(dirty.1, needle),
+        "{}: the fixture must hold the metadata",
+        dirty.0
+    );
+    for (mode, _, _, out) in optimize(dirty) {
+        assert!(
+            !has(&out, needle),
+            "{} {mode}: output still contains {:?}",
+            dirty.0,
+            String::from_utf8_lossy(needle)
+        );
+        assert_eq!(
+            out.len(),
+            clean.1.len(),
+            "{} {mode}: not the clean image data",
+            dirty.0
+        );
+        assert!(
+            out == clean.1,
+            "{} {mode}: not the clean image data",
+            dirty.0
+        );
+    }
+}
+/// The single file in `dir`.
+fn only_file(dir: &Path) -> PathBuf {
+    let files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 1, "expected one output, got {files:?}");
+    files.into_iter().next().unwrap()
+}
+fn kept(f: Fx) {
+    for (mode, _, _, out) in optimize(f) {
+        assert!(
+            out == f.1,
+            "{} {mode}: clean source not kept: {} -> {} B",
+            f.0,
+            f.1.len(),
+            out.len()
+        );
+    }
+}
+#[test]
+fn kept_jpeg_drops_xmp() {
+    comes_out_as(fx!("xmp.jpg"), fx!("clean.jpg"), b"GPSLatitude");
+}
+#[test]
+fn kept_jpeg_drops_iptc() {
+    comes_out_as(fx!("iptc.jpg"), fx!("clean.jpg"), b"Paris");
+}
+#[test]
+fn kept_jpeg_drops_exif() {
+    comes_out_as(fx!("exif.jpg"), fx!("clean.jpg"), b"Exif\0");
+}
+#[test]
+fn kept_jpeg_drops_an_unknown_segment() {
+    comes_out_as(fx!("app5.jpg"), fx!("clean.jpg"), b"UNKNOWNVENDOR");
+}
+#[test]
+fn kept_png_drops_xmp() {
+    comes_out_as(fx!("xmp.png"), fx!("clean.png"), b"GPSLatitude");
+}
+#[test]
+fn kept_png_drops_a_private_chunk() {
+    comes_out_as(fx!("private.png"), fx!("clean.png"), b"Paris");
+}
+#[test]
+fn kept_gif_drops_xmp() {
+    comes_out_as(fx!("xmp.gif"), fx!("clean.gif"), b"GPSLatitude");
+}
+fn webp_ends_with_the_image(f: Fx, needle: &[u8]) {
+    let (_, clean) = fx!("clean.webp");
+    assert!(
+        has(f.1, needle),
+        "{}: the fixture must hold the metadata",
+        f.0
+    );
+    for (mode, _, ext, out) in optimize(f) {
+        assert!(
+            !has(&out, needle),
+            "{} {mode}: output still contains {:?}",
+            f.0,
+            String::from_utf8_lossy(needle)
+        );
+        assert_eq!(ext, "webp");
+        assert_eq!(out.len(), clean.len() + 18, "{} {mode}", f.0);
+        assert!(
+            out.ends_with(&clean[12..]) && out[20] == 0,
+            "{} {mode}",
+            f.0
+        );
+    }
+}
+#[test]
+fn kept_webp_drops_xmp() {
+    webp_ends_with_the_image(fx!("xmp.webp"), b"GPSLatitude");
+}
+#[test]
+fn kept_webp_drops_exif() {
+    webp_ends_with_the_image(fx!("exif.webp"), b"EXIF");
+}
+#[test]
+fn a_clean_jpeg_is_kept_byte_for_byte() {
+    kept(fx!("clean.jpg"));
+}
+#[test]
+fn a_clean_png_is_kept_byte_for_byte() {
+    kept(fx!("clean.png"));
+}
+#[test]
+fn a_clean_webp_is_kept_byte_for_byte() {
+    kept(fx!("clean.webp"));
+}
+#[test]
+fn a_clean_gif_is_kept_byte_for_byte() {
+    kept(fx!("clean.gif"));
+}
+#[test]
+fn a_clean_bmp_is_kept_byte_for_byte() {
+    kept(fx!("clean.bmp"));
+}
+#[test]
+fn a_clean_tiff_is_kept_byte_for_byte() {
+    kept(fx!("clean.tiff"));
+}
+#[cfg(feature = "avif")]
+#[test]
+fn a_clean_avif_is_kept_byte_for_byte() {
+    kept(fx!("clean.avif"));
+}
+#[test]
+fn a_jpeg_cut_off_in_its_scan_is_kept_byte_for_byte() {
+    kept(fx!("truncated.jpg"));
+}
+fn reencoded(f: Fx, needle: &[u8], a: &str) {
+    assert!(
+        has(f.1, needle),
+        "{}: the fixture must hold the metadata",
+        f.0
+    );
+    for (mode, stderr, _, out) in optimize(f) {
+        assert!(
+            !has(&out, needle),
+            "{} {mode}: output still contains {:?}",
+            f.0,
+            String::from_utf8_lossy(needle)
+        );
+        assert!(
+            out.len() > f.1.len(),
+            "{} {mode}: the case needs a larger re-encode",
+            f.0
+        );
+        let want = format!(
+            "larger than the source: its metadata can't be removed from {a} without re-encoding"
+        );
+        assert_eq!(
+            stderr.matches(&want).count(),
+            1,
+            "{} {mode}: no size note in {stderr:?}",
+            f.0
+        );
+        assert!(!stderr.contains("could not ship unchanged"), "{stderr}");
+    }
+}
+#[cfg(feature = "avif")]
+#[test]
+fn an_avif_with_exif_is_reencoded_and_says_so() {
+    reencoded(fx!("exif.avif"), b"Exif", "an AVIF");
+}
+#[test]
+fn a_tiff_with_gps_is_reencoded_and_says_so() {
+    reencoded(fx!("exif.tiff"), b"\x25\x88", "a TIFF");
+}
+#[test]
+fn a_bmp_with_trailing_text_is_reencoded_and_says_so() {
+    reencoded(fx!("tail.bmp"), b"Paris", "a BMP");
+}
+#[test]
+fn a_zero_area_gif_drops_its_comment() {
+    assert!(has(fx!("zero_area.gif").1, b"Paris"));
+    for (mode, _, _, out) in optimize(fx!("zero_area.gif")) {
+        assert!(
+            !has(&out, b"Paris"),
+            "zero_area.gif {mode}: output still contains \"Paris\""
+        );
+    }
+}
+fn step_is_applied(step: &str) {
+    let d = TempDir::new().unwrap();
+    std::fs::write(
+        d.path().join("r.toml"),
+        format!("version = \"1\"\n[[step]]\n{step}\n[[step]]\nop = \"optimize\"\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        d.path().join("logo.png"),
+        common::solid_png(40, 30, [255, 0, 0]),
+    )
+    .unwrap();
+    for f in [fx!("clean.jpg"), fx!("clean.png")] {
+        std::fs::write(d.path().join(f.0), f.1).unwrap();
+        let out_dir = format!("o-{}", f.0);
+        let o = run(
+            d.path(),
+            &["apply", "--recipe", "r.toml", f.0, "--out-dir", &out_dir],
+        );
+        assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+        assert!(
+            std::fs::read(only_file(&d.path().join(&out_dir))).unwrap() != f.1,
+            "{}: output is the source, the step was lost",
+            f.0
+        );
+    }
+}
+#[test]
+fn a_watermark_before_optimize_is_applied() {
+    step_is_applied("op = \"watermark\"\nimage = \"logo.png\"\ngravity = \"center\"\nscale = 0.3");
+}
+#[test]
+fn a_flip_before_optimize_is_applied() {
+    step_is_applied("op = \"flip\"\naxis = \"horizontal\"");
+}
+#[test]
+fn an_invert_before_optimize_is_applied() {
+    step_is_applied("op = \"invert\"");
+}
+
+/// A re-encode that is smaller than the file, but larger than the image inside it,
+/// must not win: the image data alone ships.
+#[test]
+fn a_large_comment_does_not_make_a_reencode_win() {
+    let (_, clean) = fx!("clean.jpg");
+    let body = vec![b'P'; 20_000];
+    let length = u16::try_from(body.len() + 2).unwrap().to_be_bytes();
+    let dirty = [&clean[..2], b"\xFF\xFE", &length, &body, &clean[2..]].concat();
+    for (mode, stderr, _, out) in optimize(("comment.jpg", &dirty)) {
+        assert!(out == clean, "{mode}: {} B shipped", out.len());
+        assert!(stderr.contains("without its metadata"), "{mode}: {stderr}");
+    }
+}
+
+#[cfg(feature = "avif")]
+#[test]
+fn quiet_silences_the_size_note() {
+    let (name, bytes) = fx!("exif.avif");
+    for args in [
+        ["-Q", "optimize", name, "-o", "o/out.avif"],
+        ["-Q", "optimize", name, "--out-dir", "o"],
+    ] {
+        let d = TempDir::new().unwrap();
+        std::fs::write(d.path().join(name), bytes).unwrap();
+        std::fs::create_dir(d.path().join("o")).unwrap();
+        let o = run(d.path(), &args);
+        assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+        let out = std::fs::read(only_file(&d.path().join("o"))).unwrap();
+        assert!(!has(&out, b"Exif"), "{args:?}: the metadata is still there");
+        assert_eq!(err(&o), "", "{args:?}");
+    }
+}
+
+#[test]
+fn json_says_why_the_source_was_not_kept() {
+    let report = |f: Fx| {
+        let d = TempDir::new().unwrap();
+        std::fs::write(d.path().join(f.0), f.1).unwrap();
+        let o = run(d.path(), &["optimize", f.0, "--out-dir", "o", "--json"]);
+        assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+        String::from_utf8(o.stdout).unwrap()
+    };
+    #[cfg(feature = "avif")]
+    {
+        let json = report(fx!("exif.avif"));
+        assert!(
+            json.contains(
+                "\"larger_than_source\":true,\"source_not_kept\":\"metadata-not-removable\""
+            ),
+            "{json}"
+        );
+    }
+    for f in [fx!("clean.jpg"), fx!("exif.jpg")] {
+        let json = report(f);
+        assert!(!json.contains("source_not_kept"), "{}: {json}", f.0);
+        assert!(json.contains("\"winner\":null"), "{}: {json}", f.0);
+    }
+}
+
+/// Run `args` on each of two tagged sources and check the one output holds the
+/// clean file's bytes.
+fn surface_ships_clean(args: impl Fn(&str) -> Vec<String>) {
+    for (dirty, clean, needle) in [
+        (fx!("iptc.jpg"), fx!("clean.jpg"), b"Paris".as_slice()),
+        (fx!("xmp.png"), fx!("clean.png"), b"GPSLatitude".as_slice()),
+    ] {
+        assert!(has(dirty.1, needle), "{}: the fixture", dirty.0);
+        let d = TempDir::new().unwrap();
+        std::fs::write(d.path().join(dirty.0), dirty.1).unwrap();
+        std::fs::write(
+            d.path().join("r.toml"),
+            "version = \"1\"\n[[step]]\nop = \"optimize\"\n",
+        )
+        .unwrap();
+        let args = args(dirty.0);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let o = run(d.path(), &args);
+        assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+        let out = std::fs::read(only_file(&d.path().join("o"))).unwrap();
+        assert!(!has(&out, needle), "{}: the metadata shipped", dirty.0);
+        assert!(out == clean.1, "{}: not the clean image data", dirty.0);
+    }
+}
+
+#[test]
+fn web_ships_a_kept_source_without_its_metadata() {
+    surface_ships_clean(|name| ["web", name, "--out-dir", "o"].map(String::from).to_vec());
+}
+
+#[test]
+fn apply_ships_a_kept_source_without_its_metadata() {
+    surface_ships_clean(|name| {
+        ["apply", "--recipe", "r.toml", name, "--out-dir", "o"]
+            .map(String::from)
+            .to_vec()
+    });
+}
+
+#[test]
+fn build_ships_a_kept_source_without_its_metadata_and_again_from_its_cache() {
+    for (dirty, clean, needle) in [
+        (fx!("iptc.jpg"), fx!("clean.jpg"), b"Paris".as_slice()),
+        (fx!("xmp.png"), fx!("clean.png"), b"GPSLatitude".as_slice()),
+    ] {
+        assert!(has(dirty.1, needle), "{}: the fixture", dirty.0);
+        let d = TempDir::new().unwrap();
+        std::fs::write(d.path().join(dirty.0), dirty.1).unwrap();
+        std::fs::write(
+            d.path().join("r.toml"),
+            "version = \"1\"\n[[step]]\nop = \"optimize\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("crustyimg.build.toml"),
+            format!(
+                "version = 1\n[[target]]\nsource = \"{}\"\nrecipe = \"r.toml\"\nout = \"o\"\n",
+                dirty.0
+            ),
+        )
+        .unwrap();
+        for cached in [false, true] {
+            if cached {
+                std::fs::remove_dir_all(d.path().join("o")).unwrap();
+            }
+            let o = run(d.path(), &["build"]);
+            assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+            if cached {
+                let report = format!("{}{}", String::from_utf8_lossy(&o.stdout), err(&o));
+                assert!(report.contains("1 cached"), "{report}");
+            }
+            let out = std::fs::read(only_file(&d.path().join("o"))).unwrap();
+            assert!(!has(&out, needle), "{}: the metadata shipped", dirty.0);
+            assert!(out == clean.1, "{}: not the clean image data", dirty.0);
+        }
+    }
+}
+
+#[test]
+fn a_jpeg_with_an_orientation_to_bake_is_still_reencoded() {
+    let tagged = common::wrap_with_orientation_app1(fx!("clean.jpg").1, 6);
+    for (mode, stderr, _, out) in optimize(("turned.jpg", &tagged)) {
+        let size = image::load_from_memory(&out).map(|i| (i.width(), i.height()));
+        // The auto path may pick a format this build cannot read back.
+        if let Ok(size) = size {
+            assert_eq!(size, (120, 160), "{mode}");
+        } else {
+            let d = TempDir::new().unwrap();
+            std::fs::write(d.path().join("out.avif"), &out).unwrap();
+            let o = run(d.path(), &["info", "out.avif", "--json"]);
+            let json = String::from_utf8_lossy(&o.stdout);
+            assert!(
+                json.contains("\"width\":120") && json.contains("\"height\":160"),
+                "{mode}: {json}"
+            );
+        }
+        // Neither of the two "the source was kept" lines.
+        assert!(
+            !stderr.contains("kept the") && !stderr.contains("already optimal"),
+            "{mode}: {stderr}"
+        );
+    }
+}

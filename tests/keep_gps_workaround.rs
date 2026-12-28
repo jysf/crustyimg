@@ -1,8 +1,8 @@
-//! SPEC-149 fix round: the `--keep-gps` refusal names a workaround. This proves the
-//! workaround does what the message says, instead of only wording it.
+//! The `--keep-gps` refusal points at a help page, and that page gives the workaround.
+//! This proves the workaround does what it says, instead of only wording it.
 //!
-//! The command is parsed out of the refusal text the binary prints (never retyped), so
-//! a reworded message that no longer names a runnable command fails here.
+//! Both commands are parsed out of the text the binary prints (never retyped), so a
+//! reworded message that no longer leads to a runnable command fails here.
 
 mod common;
 
@@ -23,15 +23,17 @@ fn run(dir: &Path, args: &[&str]) -> Output {
         .expect("spawn crustyimg")
 }
 
-/// The `crustyimg meta copy ... -y` command quoted in the refusal, as argv after the
-/// program name, with `<in>`/`<out>` replaced by the given paths.
-fn workaround_args(refusal: &str, from: &str, to: &str) -> Vec<String> {
-    let start = refusal
+/// The first `crustyimg ...` command in backticks in `text`, as argv after the
+/// program name, with `<in>`/`<out>` replaced by the given paths. Line wrapping is
+/// folded away first.
+fn quoted_command(text: &str, from: &str, to: &str) -> Vec<String> {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let start = text
         .find("`crustyimg ")
-        .expect("refusal quotes a command")
+        .unwrap_or_else(|| panic!("no quoted command in: {text}"))
         + 1;
-    let end = start + refusal[start..].find('`').expect("closing backtick");
-    refusal[start..end]
+    let end = start + text[start..].find('`').expect("closing backtick");
+    text[start..end]
         .split_whitespace()
         .skip(1) // the program name
         .map(|t| match t {
@@ -65,12 +67,25 @@ fn refusal_text(dir: &Path) -> String {
     String::from_utf8(out.stderr).unwrap()
 }
 
+/// Run the help command the refusal quotes, and return what it prints.
+fn help_the_refusal_points_at(dir: &Path) -> String {
+    let args = quoted_command(&refusal_text(dir), "", "");
+    assert_eq!(args.last().map(String::as_str), Some("--help"), "{args:?}");
+    let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = run(dir, &argv);
+    assert_eq!(out.status.code(), Some(0), "{argv:?}: {out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
 #[test]
 fn keep_gps_workaround_restores_gps_on_jpeg() {
     let dir = TempDir::new().unwrap();
     let d = dir.path();
     std::fs::write(d.join("a.jpg"), common::jpeg_with_gps(32, 32)).unwrap();
-    let refusal = refusal_text(d);
+    let help = help_the_refusal_points_at(d);
+    let flat = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("orientation"), "{help}");
+    assert!(flat.contains("XMP and IPTC are not copied"), "{help}");
 
     // Pixel lane drops the GPS (the premise of the message).
     let out = run(
@@ -82,8 +97,8 @@ fn keep_gps_workaround_restores_gps_on_jpeg() {
         &std::fs::read(d.join("out.jpg")).unwrap()
     ));
 
-    // The quoted command, parsed from the message, puts it back.
-    let args = workaround_args(&refusal, "a.jpg", "out.jpg");
+    // The command quoted in the help puts it back.
+    let args = quoted_command(&help, "a.jpg", "out.jpg");
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = run(d, &argv);
     assert_eq!(out.status.code(), Some(0), "workaround {argv:?}: {out:?}");
@@ -92,17 +107,16 @@ fn keep_gps_workaround_restores_gps_on_jpeg() {
     ));
 }
 
-/// If this starts failing, `meta copy` gained PNG: the "(JPEG only)" in the refusal
-/// message, README and docs is now stale and must be reworded.
+/// If this starts failing, `meta copy` gained PNG: the "onto a JPEG" in the refusal
+/// message, its help and the docs is now stale and must be reworded.
 #[test]
 fn keep_gps_workaround_on_png_is_exit_4() {
     let dir = TempDir::new().unwrap();
     let d = dir.path();
-    std::fs::write(d.join("a.jpg"), common::jpeg_with_gps(32, 32)).unwrap();
     std::fs::write(d.join("in.png"), common::solid_png(16, 16, [9, 9, 9])).unwrap();
     std::fs::write(d.join("out.png"), common::solid_png(16, 16, [9, 9, 9])).unwrap();
-    let refusal = refusal_text(d);
-    let args = workaround_args(&refusal, "in.png", "out.png");
+    std::fs::write(d.join("a.jpg"), common::jpeg_with_gps(32, 32)).unwrap();
+    let args = quoted_command(&help_the_refusal_points_at(d), "in.png", "out.png");
     let argv: Vec<&str> = args.iter().map(String::as_str).collect();
     let out = run(d, &argv);
     assert_eq!(out.status.code(), Some(4), "PNG meta copy: {out:?}");

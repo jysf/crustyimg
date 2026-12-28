@@ -20,7 +20,7 @@ repo:
 
 agents:
   architect: claude-opus-5-6
-  implementer: null                # usually same Claude, different session
+  implementer: claude-sonnet-5-6
   created_at: 2026-12-26
 
 references:
