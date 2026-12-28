@@ -7,7 +7,7 @@
 task:
   id: SPEC-173
   type: bug                        # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: M                    # S | M | L  (L means split it)
@@ -1003,7 +1003,9 @@ PR #290 closed).
 - Local, final code: fmt, three clippy sets, `wasm-check`, `wasm-test`, `wasm-test-slim`, path self-test clean.
   Tests: default 1519/0, `lean` 1450/0, `webp-lossy` 1523/0 (6 ignored each).
 
-The CI and gate lines above this block are from `6bd278bf`.
+**CI green on `6e60f1b7`**, run 52400178874: ubuntu (job 162086854520), macos (162086854434), windows
+(162086854516), `lean` (162086854451), `webp-lossy` (162086854344), msrv (162086854377), wasm (162086854357), both
+heic legs, parity and cargo-deny. The CI and gate lines above this block are from `6bd278bf`.
 
 - **Deviations from spec:**
   - Four `lean` tests the spec didn't list had to change (above). The design ran only `--lib --test kept_source`
