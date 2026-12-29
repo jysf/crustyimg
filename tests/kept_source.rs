@@ -2,6 +2,9 @@
 mod common;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+
+use image::codecs::png::{CompressionType, FilterType, PngEncoder};
+use image::{ExtendedColorType, GrayAlphaImage, ImageEncoder, LumaA, RgbaImage};
 use tempfile::TempDir;
 
 const BIN: &str = env!("CARGO_BIN_EXE_crustyimg");
@@ -308,7 +311,35 @@ fn a_zero_area_gif_drops_its_comment() {
         );
     }
 }
-fn step_is_applied(step: &str) {
+/// The pixels of an output file. This build's `image` crate can't read AVIF, so
+/// that one is converted first.
+fn pixels_of(file: &Path) -> RgbaImage {
+    if let Ok(image) = image::load_from_memory(&std::fs::read(file).unwrap()) {
+        return image.into_rgba8();
+    }
+    let d = TempDir::new().unwrap();
+    std::fs::copy(file, d.path().join("in.avif")).unwrap();
+    let o = run(
+        d.path(),
+        &["convert", "in.avif", "--format", "png", "-o", "out.png"],
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    image::open(d.path().join("out.png")).unwrap().into_rgba8()
+}
+/// The mean difference between two pictures of one size, per channel.
+fn distance(a: &RgbaImage, b: &RgbaImage) -> f64 {
+    assert_eq!(a.dimensions(), b.dimensions());
+    let sum: u64 = a
+        .as_raw()
+        .iter()
+        .zip(b.as_raw())
+        .map(|(&x, &y)| u64::from(x.abs_diff(y)))
+        .sum();
+    sum as f64 / a.as_raw().len() as f64
+}
+/// Run `[step, optimize]` on a clean JPEG and PNG and hand `check` the source's
+/// pixels and the output's.
+fn step_is_applied(step: &str, check: impl Fn(&str, &RgbaImage, &RgbaImage)) {
     let d = TempDir::new().unwrap();
     std::fs::write(
         d.path().join("r.toml"),
@@ -328,24 +359,61 @@ fn step_is_applied(step: &str) {
             &["apply", "--recipe", "r.toml", f.0, "--out-dir", &out_dir],
         );
         assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+        let out = only_file(&d.path().join(&out_dir));
         assert!(
-            std::fs::read(only_file(&d.path().join(&out_dir))).unwrap() != f.1,
+            std::fs::read(&out).unwrap() != f.1,
             "{}: output is the source, the step was lost",
             f.0
         );
+        let source = image::load_from_memory(f.1).unwrap().into_rgba8();
+        check(f.0, &source, &pixels_of(&out));
     }
+}
+/// The output must look like `expected` more than like the source.
+fn assert_shows_the_step(name: &str, source: &RgbaImage, out: &RgbaImage, expected: &RgbaImage) {
+    let (to_expected, to_source) = (distance(out, expected), distance(out, source));
+    assert!(
+        to_expected < to_source,
+        "{name}: the step is not visible: {to_expected:.1} from the expected picture, \
+         {to_source:.1} from the source"
+    );
 }
 #[test]
 fn a_watermark_before_optimize_is_applied() {
-    step_is_applied("op = \"watermark\"\nimage = \"logo.png\"\ngravity = \"center\"\nscale = 0.3");
+    step_is_applied(
+        "op = \"watermark\"\nimage = \"logo.png\"\ngravity = \"center\"\nscale = 0.3",
+        |name, source, out| {
+            assert_eq!(out.dimensions(), source.dimensions());
+            // The middle of the mark, well inside its edges.
+            for y in 52..68 {
+                for x in 70..90 {
+                    let [r, g, b, _] = out.get_pixel(x, y).0;
+                    assert!(
+                        r > 200 && g < 60 && b < 60,
+                        "{name}: the mark is not red at {x},{y}: {r} {g} {b}"
+                    );
+                }
+            }
+        },
+    );
 }
 #[test]
 fn a_flip_before_optimize_is_applied() {
-    step_is_applied("op = \"flip\"\naxis = \"horizontal\"");
+    step_is_applied(
+        "op = \"flip\"\naxis = \"horizontal\"",
+        |name, source, out| {
+            let expected = image::imageops::flip_horizontal(source);
+            assert_shows_the_step(name, source, out, &expected);
+        },
+    );
 }
 #[test]
 fn an_invert_before_optimize_is_applied() {
-    step_is_applied("op = \"invert\"");
+    step_is_applied("op = \"invert\"", |name, source, out| {
+        let mut expected = source.clone();
+        image::imageops::invert(&mut expected);
+        assert_shows_the_step(name, source, out, &expected);
+    });
 }
 
 /// A source that can't ship because a step changed it says so when the output is
@@ -534,5 +602,117 @@ fn a_jpeg_with_an_orientation_to_bake_is_still_reencoded() {
             !stderr.contains("kept the") && !stderr.contains("already optimal"),
             "{mode}: {stderr}"
         );
+    }
+}
+
+/// An SVG is never kept, and the reason is not that it can't be checked.
+#[cfg(feature = "svg")]
+#[test]
+fn a_small_svg_is_not_reported_as_uncheckable() {
+    let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="150"><circle cx="100" cy="75" r="60" fill="#c33"/></svg>"##;
+    let d = TempDir::new().unwrap();
+    std::fs::write(d.path().join("dot.svg"), svg).unwrap();
+    for (dir, args) in [
+        ("p", ["optimize", "dot.svg", "-o", "p/dot.png"]),
+        ("a", ["optimize", "dot.svg", "--out-dir", "a"]),
+    ] {
+        std::fs::create_dir_all(d.path().join(dir)).unwrap();
+        let o = run(d.path(), &args);
+        assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+        let out = std::fs::read(only_file(&d.path().join(dir))).unwrap();
+        assert!(
+            out.len() > svg.len(),
+            "{dir}: the case needs a larger output"
+        );
+        assert!(
+            !err(&o).contains("can't be checked for metadata"),
+            "{dir}: {}",
+            err(&o)
+        );
+    }
+    let o = run(
+        d.path(),
+        &["optimize", "dot.svg", "--out-dir", "j", "--json"],
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    let json = String::from_utf8_lossy(&o.stdout);
+    assert!(json.contains("\"larger_than_source\":true"), "{json}");
+    assert!(!json.contains("source_not_kept"), "{json}");
+}
+
+/// Two Adobe colour segments could disagree, so the file is re-encoded and the
+/// note gives that as the cause.
+#[test]
+fn a_jpeg_that_cannot_be_checked_is_reencoded_and_says_so() {
+    let adobe = b"\xFF\xEE\0\x0eAdobe\0\x64\0\0\0\0\x01";
+    let dirty = [&CLEAN_JPG.1[..2], adobe, adobe, &CLEAN_JPG.1[2..]].concat();
+    let want = "the source can't be checked for metadata, so it was re-encoded";
+    for (mode, stderr, _, out) in optimize(("two.jpg", &dirty)) {
+        assert!(
+            out.len() > dirty.len(),
+            "{mode}: the case needs a larger output"
+        );
+        assert_eq!(stderr.matches(want).count(), 1, "{mode}: {stderr:?}");
+    }
+    let d = TempDir::new().unwrap();
+    std::fs::write(d.path().join("two.jpg"), &dirty).unwrap();
+    let o = run(
+        d.path(),
+        &["optimize", "two.jpg", "--out-dir", "o", "--json"],
+    );
+    assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+    let json = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        json.contains("\"source_not_kept\":\"container-not-checkable\""),
+        "{json}"
+    );
+}
+
+/// A step that changes only the alpha channel changes the picture, so the source
+/// can't ship in its place.
+#[test]
+fn a_change_to_transparency_alone_is_not_lost() {
+    // Black everywhere. The shape is only in the alpha channel: a lopsided mark,
+    // repeated, which a PNG stores far more tightly than the other candidates.
+    let alpha = |x: u32, y: u32| {
+        let (x, y) = (x % 16, y % 16);
+        if x < 4 && y < 12 || x < 10 && y < 3 {
+            255
+        } else {
+            0
+        }
+    };
+    let source = GrayAlphaImage::from_fn(160, 120, |x, y| LumaA([0, alpha(x, y)]));
+    let mut png = Vec::new();
+    PngEncoder::new_with_quality(&mut png, CompressionType::Best, FilterType::Adaptive)
+        .write_image(source.as_raw(), 160, 120, ExtendedColorType::La8)
+        .unwrap();
+
+    let d = TempDir::new().unwrap();
+    std::fs::write(d.path().join("shape.png"), &png).unwrap();
+    let recipe = |steps: &str| format!("version = \"1\"\n{steps}[[step]]\nop = \"optimize\"\n");
+    std::fs::write(d.path().join("keep.toml"), recipe("")).unwrap();
+    std::fs::write(
+        d.path().join("flip.toml"),
+        recipe("[[step]]\nop = \"flip\"\naxis = \"horizontal\"\n"),
+    )
+    .unwrap();
+    let apply = |recipe: &str, dir: &str| {
+        let o = run(
+            d.path(),
+            &["apply", "--recipe", recipe, "shape.png", "--out-dir", dir],
+        );
+        assert_eq!(o.status.code(), Some(0), "{}", err(&o));
+        only_file(&d.path().join(dir))
+    };
+    // With no step the source is kept: no re-encode beats it. So after the flip,
+    // only comparing the alpha channel stops it shipping again.
+    let kept = std::fs::read(apply("keep.toml", "kept")).unwrap();
+    assert!(kept == png, "the source must be too tight to beat");
+
+    let out = pixels_of(&apply("flip.toml", "flipped"));
+    assert_eq!(out.dimensions(), (160, 120));
+    for (x, y, pixel) in out.enumerate_pixels() {
+        assert_eq!(pixel.0[3], alpha(159 - x, y), "alpha at {x},{y}");
     }
 }

@@ -154,8 +154,10 @@ crustyimg web *.jpg --out-dir web/
 ### `optimize <INPUT...> [--max N] [--verify] [--target T | --ssim S | --max-size SIZE]`
 The keep-dimensions byte-primitive: auto-orient + strip metadata + a **fast
 fixed-quality** re-encode that picks the smallest modern format beating the source and
-**never ships a same-format file larger than the source** — the guarantee holds whether `optimize` picks the format itself or `-o`/`--format` pins one (when a re-encode would
-not beat the source, the source's own image data is kept instead, with any metadata removed, and stderr says so).
+**never ships a same-format file larger than the source** — the guarantee holds whether
+`optimize` picks the format itself or `-o`/`--format` pins one (when a re-encode would not
+beat the source, the source's own image data is kept instead, with any metadata removed,
+and stderr says so).
 Dimensions are preserved by default (`--max` optionally bounds the long edge). The default
 is lean and **score-free**; opt into the perceptual searches or a proof-of-quality readout
 as needed:

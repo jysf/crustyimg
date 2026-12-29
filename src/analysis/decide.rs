@@ -371,7 +371,7 @@ impl ExplainTrace {
     /// Savings as a whole-percent integer: positive when the output is smaller,
     /// **negative when it is larger** (`0` only for an empty source or an exact
     /// break-even). A larger output is never clamped to `0` — the fallback
-    /// re-encode (SPEC-084) can ship an output that could not beat the source, and
+    /// re-encode can ship an output that could not beat the source, and
     /// the report must tell the truth about that (see [`Self::size_delta_phrase`]).
     pub fn savings_percent(&self) -> i64 {
         if self.source_bytes == 0 {
@@ -386,7 +386,7 @@ impl ExplainTrace {
     /// True only when a correct output had to ship despite not beating the source:
     /// `web` downscales to a dimension bound, so an already-small, heavily-compressed
     /// source above that bound can re-encode larger (SPEC-090); `optimize` hits this
-    /// only when the source could not ship (SPEC-084). `false` at an exact
+    /// only when the source could not ship. `false` at an exact
     /// break-even or for an empty source. This is the case the `web` "never bigger"
     /// wording must not paper over — see [`Self::write_json`]'s `larger_than_source`
     /// flag and DEC-075.
@@ -1278,8 +1278,7 @@ mod tests {
     }
 
     /// The reason a source was not kept follows the flag it explains, and both
-    /// keys are absent on every other run. The command line can't produce the
-    /// "not checkable" value from a file it can decode, so it is pinned here.
+    /// keys are absent on every other run.
     #[test]
     fn source_not_kept_is_reported_only_when_set() {
         let mut t = sample_trace();

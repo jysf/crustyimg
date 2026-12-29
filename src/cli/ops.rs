@@ -638,7 +638,7 @@ pub(super) fn run_pixel_op(
 ///   format, and their bytes must never be written under it;
 /// - the file can ship without metadata (see [`crate::metadata::keep`]): as it is,
 ///   or rebuilt from its image data;
-/// - the re-encode is no smaller than what would be kept (SPEC-084's own bar:
+/// - the re-encode is no smaller than what would be kept (the auto path's bar:
 ///   matching bytes counts as "did not beat it", same as `decide::pick_winner`'s
 ///   `<` eligibility test).
 ///

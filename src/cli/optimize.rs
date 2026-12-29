@@ -977,8 +977,8 @@ fn fast_lossy_quality(_fmt: ::image::ImageFormat) -> u8 {
     crate::sink::FAST_LOSSY_QUALITY
 }
 
-/// The compact LOSSY re-encode format for the fallback re-encode (SPEC-084
-/// never-bigger), used only when a **lossy-family source** landed in a bucket whose
+/// The compact LOSSY re-encode format for the never-bigger fallback re-encode,
+/// used only when a **lossy-family source** landed in a bucket whose
 /// shortlist offers only lossless candidates (a graphic-classified photo, or any
 /// lossy source with an ICC profile). A lossless re-encode of a lossy source blows up
 /// several-fold; a lossy re-encode in the source's own family (or JPEG) stays
@@ -1271,7 +1271,7 @@ fn optimize_decide_one(
 
     // When nothing beats the source and the source may not ship (the picture
     // changed, the file holds metadata that can't be removed, or it is an adopted
-    // SVG/HEIC/RAW stand-in, SPEC-115), ship the SMALLEST CORRECT re-encode.
+    // SVG/HEIC/RAW stand-in), ship the SMALLEST CORRECT re-encode.
     //
     // A graphic bucket offers only lossless candidates, and a lossless re-encode of a
     // *lossy* source (a photo that classified as a graphic, or any lossy source with
@@ -1588,7 +1588,7 @@ fn emit_optimize_report(
     // dimension bound, so an already-small large-dimension source can re-encode
     // larger; `optimize` hits this when the picture changed, when the source holds
     // metadata that can't be removed (which has its own, more exact note), or
-    // (SPEC-115) when its container cannot ship as the format it reports at all
+    // when its container cannot ship as the format it reports at all
     // (SVG/HEIC/RAW). Either way the source could not ship unchanged, so the
     // smallest correct output was kept — and the never-bigger wording must not hide
     // it. Respects `--quiet` like the other stderr diagnostics; the `--json` flag
@@ -2085,7 +2085,7 @@ pub(super) fn run_responsive(
 mod tests {
     use super::*;
 
-    // ── SPEC-084: never-bigger fallback format ────────────────────────────────
+    // ── Never-bigger fallback format ──────────────────────────────────────────
 
     /// The compact lossy fallback picks the source's own lossy family when built,
     /// else a baseline JPEG — and refuses (keeps lossless) only when there is no

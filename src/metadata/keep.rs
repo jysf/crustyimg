@@ -5,15 +5,18 @@
 //! hold absolute offsets, so they are only checked: clean files are kept as they are.
 //!
 //! An allow-list, not a deny-list: a block this module has never heard of is dropped
-//! or refused, never kept. So is a second copy of a part that may appear only once,
-//! and an allowed part the rest of the file does not use.
+//! or refused, never kept. So is a second copy of a part that may appear only once.
+//! Of the allowed parts a file does not use, these are refused: a still picture
+//! beside animation frames, animation parts without the animation flag or control
+//! chunk, and a WebP alpha plane with no lossy picture after it.
 //! The input is untrusted, so every read is bounds-checked and a file that does not
 //! parse to its end is never kept.
 //!
 //! Nothing here decodes pixels.
 //!
-//! What it does not see: bytes hidden inside the coded image data itself, such as
-//! padding in a deflate stream or in a JPEG scan.
+//! The limit: It does not see data hidden on purpose inside an allowed part: in
+//! the coded image data, or in a table, palette, colour field or image the file
+//! holds but doesn't use.
 
 use std::collections::{HashMap, HashSet};
 
@@ -1488,6 +1491,54 @@ mod tests {
         let scan = [segment(0xDA, b""), b"\x12\x34".to_vec()].concat();
         let file = [progressive, scan.clone(), scan, b"\xFF\xD9".to_vec()].concat();
         assert_eq!(image_data_only(&file, ImageFormat::Jpeg), Kept::AsIs);
+    }
+
+    /// A loop block keeps its two numbers and nothing else.
+    #[test]
+    fn extra_text_in_a_gif_loop_block_is_taken_out() {
+        let block = |extra: &[u8]| {
+            let head = b"\x21\xFF\x0BNETSCAPE2.0\x03\x01\0\0";
+            insert(GIF, GIF.len() - 1, &[&head[..], extra, b"\0"].concat())
+        };
+        assert_eq!(
+            image_data_only(&block(b"\x05Paris"), ImageFormat::Gif),
+            Kept::Rebuilt(block(b""))
+        );
+        assert_eq!(image_data_only(&block(b""), ImageFormat::Gif), Kept::AsIs);
+    }
+
+    /// `AVIF`, whose handler name is empty, with `name` in its place. The boxes
+    /// around it grow, and the image data moves along.
+    fn avif_named(name: &[u8]) -> Vec<u8> {
+        let find = |kind: &[u8]| AVIF.windows(4).position(|w| w == kind).unwrap() - 4;
+        let number = |at: usize| u32::from_be_bytes(AVIF[at..at + 4].try_into().unwrap());
+        let (meta, hdlr, mdat) = (find(b"meta"), find(b"hdlr"), find(b"mdat"));
+        let grow = u32::try_from(name.len() - 1).unwrap();
+        // The one place the item table holds where the image data starts.
+        let data = u32::try_from(mdat + 8).unwrap().to_be_bytes();
+        let offsets: Vec<usize> = (0..mdat).filter(|&i| AVIF[i..i + 4] == data).collect();
+        assert_eq!(offsets.len(), 1, "the image item's offset");
+        let mut b = AVIF.to_vec();
+        for at in [meta, hdlr, offsets[0]] {
+            b[at..at + 4].copy_from_slice(&(number(at) + grow).to_be_bytes());
+        }
+        let end = hdlr + number(hdlr) as usize;
+        b.splice(end - 1..end, name.iter().copied());
+        b
+    }
+
+    /// The handler name in an AVIF is free text, so other text is refused.
+    #[test]
+    fn an_avif_handler_name_with_other_text_is_refused() {
+        let format = ImageFormat::Avif;
+        assert_eq!(
+            image_data_only(&avif_named(b"libavif\0"), format),
+            Kept::AsIs
+        );
+        assert_eq!(
+            image_data_only(&avif_named(b"Paris\0"), format),
+            Kept::No(CannotRemove)
+        );
     }
 
     /// Allowed parts that the rest of the file does not use, each holding text.

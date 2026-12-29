@@ -67,11 +67,12 @@ dimensions, such as a watermark, was lost.
 - A new image format, or a new part of an old one, is re-encoded until someone adds it to the list.
 - Orientation tags in WebP go with the rest of the metadata, as a re-encode already did.
 - A second copy of a chunk that may appear only once means the file can't be checked, so it is re-encoded.
-- So does an allowed part the rest of the file doesn't use: a still picture beside animation frames, animation parts
-  without the animation flag or control, or a WebP alpha plane with no lossy picture after it.
-- Bytes hidden inside the coded image data are not seen.
+- So do these allowed parts that the rest of the file doesn't use: a still picture beside animation frames, animation
+  parts without the animation flag or control chunk, and a WebP alpha plane with no lossy picture after it.
+- It does not see data hidden on purpose inside an allowed part: in the coded image data, or in a table, palette,
+  colour field or image the file holds but doesn't use.
 
 ## Validation
 
-Right if no kept output holds anything a metadata reader can report, and clean files are still kept byte for byte.
+Right if no kept output holds metadata that a camera, phone or editor writes, and clean files are still kept byte for byte.
 Revisit if clean files from a common encoder are re-encoded: its harmless part belongs on the list.
