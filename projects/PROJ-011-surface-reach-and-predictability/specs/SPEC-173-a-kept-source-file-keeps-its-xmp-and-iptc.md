@@ -87,6 +87,17 @@ cost:
         cache_read: 5954450
       estimated_usd: 3.18
       note: "maintainer's follow-ups, same session: its total by message.id less the entry above, so it includes that entry's final commit and report; Sonnet $3/$15, cache_creation x1.25, cache_read x0.10; measured before this record's commit, the push, the CI wait and the cycle advance"
+    - cycle: build
+      agent: claude-sonnet-5-6
+      interface: claude-code
+      tokens_total: 5303916
+      tokens_breakdown:
+        input: 82
+        output: 23502
+        cache_creation: 116852
+        cache_read: 5163480
+      estimated_usd: 2.34
+      note: "unused allowed parts, same session: its total by message.id less the two entries above, so it includes the previous entry's tail; Sonnet $3/$15, cache_creation x1.25, cache_read x0.10; measured before this record's commit and push"
   totals:
     tokens_total: 0
     estimated_usd: 0
@@ -1017,6 +1028,9 @@ PR #290 closed).
 - Old and new walkers give the same verdict on 28 files from ffmpeg, ImageMagick, img2webp, cwebp and avifenc.
   Two aren't kept by either: an ffmpeg TIFF, which carries a `Software` tag, and an animated AVIF, whose `avis`
   brand isn't recognised as an image, so no walker sees it.
+- Local: fmt, three clippy sets, `wasm-check`, `wasm-test`, `wasm-test-slim`, path self-test clean. Tests: default
+  1520/0, `lean` 1451/0, `webp-lossy` 1524/0 (6 ignored each).
+- CI green on `8cf918dd`, `lean` job 162145164607 included.
 
 **CI green on `6e60f1b7`**, run 52400178874: ubuntu (job 162086854520), macos (162086854434), windows
 (162086854516), `lean` (162086854451), `webp-lossy` (162086854344), msrv (162086854377), wasm (162086854357), both
