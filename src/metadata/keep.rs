@@ -146,6 +146,7 @@ fn jpeg(b: &[u8]) -> Checked<Vec<u8>> {
     out.extend_from_slice(take(b, 0, 2)?);
     let mut at = 2;
     let mut scans = 0;
+    let mut frame_seen = false;
     let mut jfif_seen = false;
     let mut adobe_seen = false;
     loop {
@@ -173,8 +174,17 @@ fn jpeg(b: &[u8]) -> Checked<Vec<u8>> {
         let body = take(b, at + 2, len.checked_sub(2).ok_or(CannotCheck)?)?;
         let end = add(at, len)?;
         match marker {
-            // Frame headers and the tables decoding needs.
-            0xC0..=0xC7 | 0xC9..=0xCF | 0xDB | 0xDC | 0xDD => {
+            // The frame header. A picture has one, so a second is some other
+            // segment under its name, which a decoder can skip over.
+            0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
+                if frame_seen {
+                    return Err(CannotCheck);
+                }
+                frame_seen = true;
+                out.extend_from_slice(span(b, start, end)?);
+            }
+            // The tables decoding needs.
+            0xC4 | 0xCC | 0xDB | 0xDC | 0xDD => {
                 out.extend_from_slice(span(b, start, end)?);
             }
             // JFIF says the colours are YCbCr. Only its fixed part is kept, with
@@ -247,7 +257,9 @@ fn png_chunk_is_image_data(kind: &[u8], len: usize) -> bool {
         b"IDAT" | b"fdAT" => true,
         b"IEND" => len == 0,
         b"tRNS" => len <= 256,
-        b"gAMA" | b"cICP" | b"cLLI" => len == 4,
+        b"gAMA" | b"cICP" => len == 4,
+        // Two 4-byte light levels.
+        b"cLLI" => len == 8,
         b"cHRM" => len == 32,
         b"sRGB" => len == 1,
         b"mDCV" => len == 24,
@@ -726,6 +738,10 @@ fn avif(b: &[u8]) -> Checked<()> {
     Ok(())
 }
 
+/// The whole body of a `dinf` box that says "the data is in this file": one `url `
+/// entry with the self-contained flag and no address. Apple's encoder writes it.
+const DATA_IN_THIS_FILE: &[u8] = b"\0\0\0\x1cdref\0\0\0\0\0\0\0\x01\0\0\0\x0curl \0\0\0\x01";
+
 /// Check the `meta` box and return the file ranges its image items use.
 fn avif_meta(b: &[u8], at: usize, end: usize) -> Checked<Vec<(usize, usize)>> {
     let mut locations = None;
@@ -743,6 +759,8 @@ fn avif_meta(b: &[u8], at: usize, end: usize) -> Checked<Vec<(usize, usize)>> {
                     return Err(CannotRemove);
                 }
             }
+            // Any other data reference could carry text, so it is refused.
+            b"dinf" if body == DATA_IN_THIS_FILE => {}
             b"pitm" | b"iref" => {
                 if part.kind == b"iref" {
                     for link in boxes(b, part.at + 4, part.at + body.len())? {
@@ -949,6 +967,9 @@ mod tests {
     const BMP: &[u8] = include_bytes!("../../tests/fixtures/kept_source/clean.bmp").as_slice();
     const TIFF: &[u8] = include_bytes!("../../tests/fixtures/kept_source/clean.tiff").as_slice();
     const AVIF: &[u8] = include_bytes!("../../tests/fixtures/kept_source/clean.avif").as_slice();
+
+    const APPLE_AVIF: &[u8] =
+        include_bytes!("../../tests/fixtures/kept_source/apple.avif").as_slice();
 
     fn insert(b: &[u8], at: usize, extra: &[u8]) -> Vec<u8> {
         [&b[..at], extra, &b[at..]].concat()
@@ -1230,6 +1251,14 @@ mod tests {
         b
     }
 
+    /// Apple's AVIF with the flag "the data is in this file" cleared.
+    fn apple_avif_pointing_elsewhere() -> Vec<u8> {
+        let flags = APPLE_AVIF.windows(8).position(|w| w == b"url \0\0\0\x01");
+        let mut b = APPLE_AVIF.to_vec();
+        b[flags.unwrap() + 7] = 0;
+        b
+    }
+
     #[test]
     fn more_parts_that_cannot_be_taken_out_are_refused() {
         // Each refused file has a twin that differs only in the refused part.
@@ -1251,6 +1280,12 @@ mod tests {
                 "av1 metadata unit",
                 avif_with_av1_metadata(1),
                 avif_with_av1_metadata(4),
+                ImageFormat::Avif,
+            ),
+            (
+                "avif data reference",
+                APPLE_AVIF.to_vec(),
+                apple_avif_pointing_elsewhere(),
                 ImageFormat::Avif,
             ),
         ] {
@@ -1383,7 +1418,7 @@ mod tests {
             (b"tRNS", 3),
             (b"gAMA", 4),
             (b"cICP", 4),
-            (b"cLLI", 4),
+            (b"cLLI", 8),
             (b"cHRM", 32),
             (b"sRGB", 1),
             (b"mDCV", 24),
@@ -1407,6 +1442,52 @@ mod tests {
                 "{what}"
             );
         }
+    }
+
+    /// The content light level chunk is two 4-byte numbers.
+    #[test]
+    fn a_png_light_level_chunk_is_kept_only_at_its_real_length() {
+        for (len, expected) in [(8, Kept::AsIs), (4, Kept::Rebuilt(PNG.to_vec()))] {
+            let file = insert(PNG, 33, &chunk(b"cLLI", &vec![0; len]));
+            assert_eq!(
+                image_data_only(&file, ImageFormat::Png),
+                expected,
+                "{len} B"
+            );
+        }
+    }
+
+    /// A JPEG has one frame header. A second one is a segment under another name,
+    /// which a decoder can skip over.
+    #[test]
+    fn a_second_jpeg_frame_header_cannot_be_checked() {
+        let header = JPEG.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+        let after =
+            header + 2 + usize::from(u16::from_be_bytes([JPEG[header + 2], JPEG[header + 3]]));
+        let kept: Vec<&str> = [
+            ("same type, after the real one", 0xC0, after),
+            ("unsupported type", 0xC3, after),
+            ("before the real one", 0xC1, header),
+        ]
+        .into_iter()
+        .filter(|&(_, marker, at)| {
+            let file = insert(JPEG, at, &segment(marker, b"Paris"));
+            image_data_only(&file, ImageFormat::Jpeg) != Kept::No(CannotCheck)
+        })
+        .map(|(what, ..)| what)
+        .collect();
+        assert!(kept.is_empty(), "not refused: {kept:?}");
+    }
+
+    /// A progressive JPEG has one frame header and several scans.
+    #[test]
+    fn a_progressive_jpeg_with_several_scans_is_kept() {
+        let header = JPEG.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+        let mut progressive = JPEG[..JPEG.len() - 2].to_vec();
+        progressive[header + 1] = 0xC2;
+        let scan = [segment(0xDA, b""), b"\x12\x34".to_vec()].concat();
+        let file = [progressive, scan.clone(), scan, b"\xFF\xD9".to_vec()].concat();
+        assert_eq!(image_data_only(&file, ImageFormat::Jpeg), Kept::AsIs);
     }
 
     /// Allowed parts that the rest of the file does not use, each holding text.

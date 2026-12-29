@@ -452,13 +452,18 @@ impl ExplainTrace {
                 let fmt = format_name(self.candidates[i].fmt);
                 if self.out_bytes >= self.source_bytes {
                     // With `source_not_kept` set the picture is unchanged, so
-                    // a baked orientation was not the cause.
+                    // a baked orientation was not the cause. An output exactly
+                    // the source's size records no cause, so none is named.
                     let cause = if self.source_not_kept.is_some() {
-                        ""
+                        String::new()
+                    } else if let Some(label) = self.source_container_label {
+                        format!(" (the source is {label}, which is always re-encoded)")
                     } else if self.step_changed_picture {
-                        " (a step changed the picture)"
+                        " (a step changed the picture)".to_string()
+                    } else if self.out_bytes == self.source_bytes {
+                        String::new()
                     } else {
-                        " (orientation baked)"
+                        " (orientation baked)".to_string()
                     };
                     format!(
                         "shipped the smallest correct re-encode ({fmt}); no candidate beat the \
@@ -1245,6 +1250,30 @@ mod tests {
                 .unwrap()
                 .contains("savings_percent\":-20"),
             "JSON savings_percent must be honestly negative"
+        );
+    }
+
+    /// An SVG, HEIC or RAW source is re-encoded because of what it is.
+    #[test]
+    fn an_adopted_source_is_named_as_the_reason_for_a_larger_output() {
+        for label in ["svg", "heic", "raw"] {
+            let mut t = sample_trace();
+            t.out_bytes = 12_000;
+            t.source_container_label = Some(label);
+            let want = format!("unchanged (the source is {label}, which is always re-encoded)");
+            assert!(t.win_reason().ends_with(&want), "{}", t.win_reason());
+        }
+    }
+
+    /// An output exactly the source's size records no cause, so none is named.
+    #[test]
+    fn an_output_the_size_of_the_source_names_no_cause() {
+        let mut t = sample_trace();
+        t.out_bytes = t.source_bytes;
+        assert!(
+            t.win_reason().ends_with("could not ship unchanged"),
+            "{}",
+            t.win_reason()
         );
     }
 

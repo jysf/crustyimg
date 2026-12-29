@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerate the files in this folder. Never uses crustyimg.
 
-Needs ImageMagick, cwebp, avifenc and exiftool. Run: python3 make.py
+Needs ImageMagick, cwebp, avifenc, exiftool and macOS `sips`. Run: python3 make.py
 Encoder versions change the bytes, so re-check the tests after a rerun.
 """
 import os
@@ -51,6 +51,8 @@ with tempfile.TemporaryDirectory() as tmp:
     run("magick", src, "+dither", "-colors", "8", "-strip", flat)
     run("magick", src, "-strip", "-quality", "10", out("clean.jpg"))
     run("magick", flat, "-strip", "-define", "png:exclude-chunks=date,time", out("clean.png"))
+    # Apple's encoder adds a box that other AVIF encoders leave out. macOS only.
+    run("sips", "-s", "format", "avif", out("clean.png"), "--out", out("apple.avif"))
     run("cwebp", "-quiet", "-q", "5", src, "-o", out("clean.webp"))
     run("magick", flat, "-strip", out("clean.gif"))
     run("magick", flat, "-strip", "-type", "Palette", "-compress", "RLE", "BMP3:" + out("clean.bmp"))

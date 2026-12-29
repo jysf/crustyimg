@@ -7,6 +7,11 @@ use tempfile::TempDir;
 const BIN: &str = env!("CARGO_BIN_EXE_crustyimg");
 type Fx = (&'static str, &'static [u8]);
 
+#[cfg(feature = "avif")]
+const APPLE_AVIF: Fx = (
+    "apple.avif",
+    include_bytes!("fixtures/kept_source/apple.avif"),
+);
 const APP5_JPG: Fx = ("app5.jpg", include_bytes!("fixtures/kept_source/app5.jpg"));
 #[cfg(feature = "avif")]
 const CLEAN_AVIF: Fx = (
@@ -239,6 +244,12 @@ fn a_clean_tiff_is_kept_byte_for_byte() {
 #[test]
 fn a_clean_avif_is_kept_byte_for_byte() {
     kept(CLEAN_AVIF);
+}
+/// Apple's encoder adds a box that says the image data is in this file.
+#[cfg(feature = "avif")]
+#[test]
+fn a_clean_avif_from_apples_encoder_is_kept_byte_for_byte() {
+    kept(APPLE_AVIF);
 }
 #[test]
 fn a_jpeg_cut_off_in_its_scan_is_kept_byte_for_byte() {
