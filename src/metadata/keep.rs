@@ -5,7 +5,8 @@
 //! hold absolute offsets, so they are only checked: clean files are kept as they are.
 //!
 //! An allow-list, not a deny-list: a block this module has never heard of is dropped
-//! or refused, never kept. So is a second copy of a part that may appear only once.
+//! or refused, never kept. So is a second copy of a part that may appear only once,
+//! and an allowed part the rest of the file does not use.
 //! The input is untrusted, so every read is bounds-checked and a file that does not
 //! parse to its end is never kept.
 //!
@@ -274,6 +275,10 @@ fn png(b: &[u8]) -> Checked<Vec<u8>> {
         let kind = take(b, at + 4, 4)?;
         let whole = take(b, at, len.checked_add(12).ok_or(CannotCheck)?)?;
         if png_chunk_is_image_data(kind, len) {
+            // Frame chunks mean something only after the animation control.
+            if matches!(kind, b"fcTL" | b"fdAT") && !seen.contains(b"acTL".as_slice()) {
+                return Err(CannotCheck);
+            }
             if !matches!(kind, b"IDAT" | b"fdAT" | b"fcTL") && !seen.insert(kind) {
                 return Err(CannotCheck);
             }
@@ -312,9 +317,11 @@ fn webp(b: &[u8]) -> Checked<Vec<u8>> {
 fn webp_chunks(b: &[u8], in_frame: bool) -> Checked<Vec<u8>> {
     let mut out = Vec::with_capacity(b.len());
     let mut at = 0;
-    // `VP8X` comes first, then one `ANIM`, then the frames.
-    let (mut extended, mut animated) = (false, false);
-    // One picture and one alpha plane, here or in each frame.
+    // A file is still or animated. An animated one is `VP8X` with its animation
+    // flag, then one `ANIM`, then the frames.
+    let (mut animation_flag, mut animated) = (false, false);
+    // One picture and one alpha plane, here or in each frame. The alpha plane
+    // belongs to the lossy picture after it.
     let (mut picture, mut alpha) = (false, false);
     while at < b.len() {
         let kind = take(b, at, 4)?;
@@ -325,22 +332,28 @@ fn webp_chunks(b: &[u8], in_frame: bool) -> Checked<Vec<u8>> {
             return Err(CannotCheck);
         }
         let kept: Option<Vec<u8>> = match kind {
-            b"VP8 " | b"VP8L" if !picture => {
+            b"VP8 " if !picture && !animated => {
                 picture = true;
                 Some(body.to_vec())
             }
-            b"ALPH" if !alpha => {
+            b"VP8L" if !picture && !alpha && !animated => {
+                picture = true;
+                Some(body.to_vec())
+            }
+            b"ALPH" if !alpha && !picture && !animated => {
                 alpha = true;
                 Some(body.to_vec())
             }
             b"VP8X" if !in_frame && at == 0 && len == 10 => {
-                extended = true;
+                animation_flag = byte(body, 0)? & 0x02 != 0;
                 let flags = byte(body, 0)? & !VP8X_NOT_IMAGE;
                 let mut header = vec![flags, 0, 0, 0];
                 header.extend_from_slice(take(body, 4, 6)?);
                 Some(header)
             }
-            b"ANIM" if !in_frame && extended && !animated && len == 6 => {
+            b"ANIM"
+                if !in_frame && animation_flag && !animated && !picture && !alpha && len == 6 =>
+            {
                 animated = true;
                 Some(body.to_vec())
             }
@@ -362,6 +375,10 @@ fn webp_chunks(b: &[u8], in_frame: bool) -> Checked<Vec<u8>> {
             }
         }
         at = next;
+    }
+    // An alpha plane with no picture after it is never decoded.
+    if alpha && !picture {
+        return Err(CannotCheck);
     }
     Ok(out)
 }
@@ -1248,7 +1265,7 @@ mod tests {
 
     #[test]
     fn a_file_whose_parts_are_out_of_place_cannot_be_checked() {
-        let header = riff_chunk(b"VP8X", &[0; 10]);
+        let header = riff_chunk(b"VP8X", &[0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         let image = riff_chunk(b"VP8L", b"pixels");
         let anim = riff_chunk(b"ANIM", &[0; 6]);
         let adobe = segment(0xEE, ADOBE);
@@ -1307,14 +1324,23 @@ mod tests {
         let animated =
             |chunks: &[Vec<u8>]| webp_file(&[header.clone(), anim.clone(), webp_frame(chunks)]);
         let still = |chunks: &[Vec<u8>]| webp_file(chunks);
-        for (what, twice) in [
-            ("VP8 twice", [&lossy, &lossy]),
-            ("VP8L twice", [&lossless, &lossless]),
-            ("VP8 and VP8L", [&lossy, &lossless]),
-            ("ALPH twice", [&alpha, &alpha]),
+        for (what, twice, after) in [
+            ("VP8 twice", [&lossy, &lossy], None),
+            ("VP8L twice", [&lossless, &lossless], None),
+            ("VP8 and VP8L", [&lossy, &lossless], None),
+            // An alpha plane needs its lossy picture.
+            ("ALPH twice", [&alpha, &alpha], Some(&lossy)),
         ] {
-            let once = [twice[0].clone()];
-            let twice = [twice[0].clone(), twice[1].clone()];
+            let once: Vec<Vec<u8>> = [Some(twice[0]), after]
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect();
+            let twice: Vec<Vec<u8>> = [Some(twice[0]), Some(twice[1]), after]
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect();
             for (place, one, two) in [
                 ("top level", still(&once), still(&twice)),
                 ("in a frame", animated(&once), animated(&twice)),
@@ -1380,6 +1406,95 @@ mod tests {
                 Kept::No(CannotCheck),
                 "{what}"
             );
+        }
+    }
+
+    /// Allowed parts that the rest of the file does not use, each holding text.
+    #[test]
+    fn an_allowed_part_the_file_does_not_use_cannot_be_checked() {
+        let header = |flags: u8| riff_chunk(b"VP8X", &[flags, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let (moving, still) = (header(0x02), header(0));
+        let anim = riff_chunk(b"ANIM", &[0; 6]);
+        let image = riff_chunk(b"VP8L", b"pixels");
+        let frame = webp_frame(std::slice::from_ref(&image));
+        let lossy = riff_chunk(b"VP8 ", b"pixels");
+        let lossy_text = riff_chunk(b"VP8 ", b"Paris");
+        let lossless_text = riff_chunk(b"VP8L", b"Paris");
+        let alpha_text = riff_chunk(b"ALPH", b"Paris");
+        let mut rows: Vec<(String, Vec<u8>, ImageFormat)> = Vec::new();
+        let mut webp = |what: &str, chunks: &[&Vec<u8>]| {
+            let chunks: Vec<Vec<u8>> = chunks.iter().map(|&c| c.clone()).collect();
+            rows.push((what.to_string(), webp_file(&chunks), ImageFormat::WebP));
+        };
+        // A file is either still or animated.
+        webp("VP8 after frames", &[&moving, &anim, &frame, &lossy_text]);
+        webp("VP8 before frames", &[&moving, &lossy_text, &anim, &frame]);
+        webp(
+            "VP8L after frames",
+            &[&moving, &anim, &frame, &lossless_text],
+        );
+        webp(
+            "VP8L before frames",
+            &[&moving, &lossless_text, &anim, &frame],
+        );
+        webp(
+            "ALPH and VP8 after frames",
+            &[&moving, &anim, &frame, &alpha_text, &lossy],
+        );
+        webp(
+            "ALPH and VP8 before frames",
+            &[&moving, &alpha_text, &lossy, &anim, &frame],
+        );
+        // Animation parts need the animation flag.
+        let text_anim = riff_chunk(b"ANIM", b"Paris!");
+        let text_frame = webp_frame(std::slice::from_ref(&lossless_text));
+        webp("ANIM with the flag off", &[&still, &text_anim, &image]);
+        webp("ANMF with the flag off", &[&still, &anim, &text_frame]);
+        // Alpha belongs to the lossy picture that follows it.
+        for (what, chunks) in [
+            ("ALPH alone", vec![&alpha_text]),
+            ("ALPH before VP8L", vec![&alpha_text, &image]),
+            ("ALPH after VP8", vec![&lossy, &alpha_text]),
+        ] {
+            let parts: Vec<Vec<u8>> = chunks.iter().map(|&c| c.clone()).collect();
+            webp(what, &chunks);
+            let inside = webp_frame(&parts);
+            webp(&format!("{what}, in a frame"), &[&moving, &anim, &inside]);
+        }
+        // Frame chunks need the animation control before them.
+        let mut control = [0; 26];
+        control[..5].copy_from_slice(b"Paris");
+        for (kind, body) in [(b"fcTL", &control[..]), (b"fdAT", b"\0\0\0\x01Paris")] {
+            let part = chunk(kind, body);
+            let name = String::from_utf8_lossy(kind);
+            let end = PNG.len() - 12;
+            rows.push((
+                format!("{name} with no acTL"),
+                insert(PNG, end, &part),
+                ImageFormat::Png,
+            ));
+            let late = [part, chunk(b"acTL", &[0; 8])].concat();
+            rows.push((
+                format!("{name} before acTL"),
+                insert(PNG, end, &late),
+                ImageFormat::Png,
+            ));
+        }
+        let kept: Vec<String> = rows
+            .into_iter()
+            .filter(|(_, file, format)| image_data_only(file, *format) != Kept::No(CannotCheck))
+            .map(|(what, file, format)| format!("{what}: {:?}", verdict(&file, format)))
+            .collect();
+        assert!(kept.is_empty(), "not refused:\n{}", kept.join("\n"));
+    }
+
+    /// The verdict without the bytes, and whether the text survived it.
+    fn verdict(file: &[u8], format: ImageFormat) -> (&'static str, bool) {
+        let holds = |b: &[u8]| b.windows(5).any(|w| w == b"Paris");
+        match image_data_only(file, format) {
+            Kept::AsIs => ("AsIs", holds(file)),
+            Kept::Rebuilt(out) => ("Rebuilt", holds(&out)),
+            Kept::No(_) => ("No", false),
         }
     }
 

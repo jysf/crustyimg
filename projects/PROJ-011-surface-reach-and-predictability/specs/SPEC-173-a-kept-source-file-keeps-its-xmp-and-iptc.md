@@ -341,6 +341,13 @@ kept chunk but `IDAT`, `fdAT` and `fcTL`; in WebP, a second `VP8 ` or `VP8L` (ei
 `ALPH`, at the top level or inside one `ANMF` frame. `ANMF` repeats. Dropped chunks may repeat, since they are
 dropped.
 
+**An allowed part the rest of the file doesn't use is `CannotCheck`** (added before verify, maintainer), since it
+could carry any bytes:
+- WebP: a file is still or animated. A top-level `VP8 `, `VP8L` or `ALPH` beside `ANIM` or `ANMF` is refused, in
+  either order. So is `ANIM` or `ANMF` when the `VP8X` animation flag is off, and an `ALPH` that isn't followed by
+  a `VP8 ` chunk in the same file or frame.
+- PNG: `fcTL` or `fdAT` with no `acTL` earlier in the file.
+
 **JPEG (rebuilt).**
 - Kept: SOI; SOF0–SOF15, DHT, DAC, DQT, DRI and DNL; SOS with its scan data (stuffed zeros and RST markers
   included); EOI; `FF` fill bytes before a kept marker.
@@ -1003,6 +1010,14 @@ PR #290 closed).
 - Local, final code: fmt, three clippy sets, `wasm-check`, `wasm-test`, `wasm-test-slim`, path self-test clean.
   Tests: default 1519/0, `lean` 1450/0, `webp-lossy` 1523/0 (6 ignored each).
 
+**Unused allowed parts, 2026-12-28.**
+- Call 1's unused-part rule. Red first: all 18 rows read `AsIs`, each still holding its text.
+- Two existing rows changed: "ALPH twice" now has a `VP8 ` after it, and "second ANIM" sets the animation flag, so
+  each still tests its own rule.
+- Old and new walkers give the same verdict on 28 files from ffmpeg, ImageMagick, img2webp, cwebp and avifenc.
+  Two aren't kept by either: an ffmpeg TIFF, which carries a `Software` tag, and an animated AVIF, whose `avis`
+  brand isn't recognised as an image, so no walker sees it.
+
 **CI green on `6e60f1b7`**, run 52400178874: ubuntu (job 162086854520), macos (162086854434), windows
 (162086854516), `lean` (162086854451), `webp-lossy` (162086854344), msrv (162086854377), wasm (162086854357), both
 heic legs, parity and cargo-deny. The CI and gate lines above this block are from `6bd278bf`.
@@ -1022,8 +1037,8 @@ heic legs, parity and cargo-deny. The CI and gate lines above this block are fro
   - A test comment in `tests/cli.rs` and a test heading in `optimize.rs` were reworded.
 - **Follow-up work identified:**
   - NC-11: no test fails without the `is_native()` clause.
-  - Read, not driven: a `VP8 ` chunk beside the frames of an animated WebP is kept. It is a first copy, so the
-    repeat rule doesn't reach it.
+  - None for the walker's unused parts: a picture beside the frames of an animated WebP, and the other cases in
+    Call 1's unused-part rule, are now refused (above).
 
 ### Build-phase reflection (3 questions, short answers)
 
