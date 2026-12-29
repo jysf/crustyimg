@@ -43,6 +43,8 @@ tags:
 
 # DEC-075: `web`'s size baseline is the dimension contract, and a larger-than-source output is surfaced, not promised away
 
+*Amended by DEC-121 (2026-12): a kept source ships its image data only.*
+
 ## Decision
 
 **`web`'s dimension contract wins over an unconditional never-bigger promise (option A), and the

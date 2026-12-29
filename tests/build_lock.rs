@@ -495,7 +495,7 @@ fn check_names_a_tool_change_before_the_drift_lines() {
     build_expect(root, &[], 0);
     let text = read_lock_text(root);
     assert!(
-        text.contains("output_epoch = 1"),
+        text.contains("output_epoch = 2"),
         "lockfile has no output_epoch: {text}"
     );
 
@@ -522,7 +522,7 @@ fn check_names_a_tool_change_before_the_drift_lines() {
             1,
             "exactly one note line with {flag}: {stderr}"
         );
-        assert!(lines[notes[0]].contains("output epoch 0 → 1"), "{stderr}");
+        assert!(lines[notes[0]].contains("output epoch 0 → 2"), "{stderr}");
         let drifts: Vec<usize> = (0..lines.len())
             .filter(|&i| lines[i].starts_with("drift: "))
             .collect();

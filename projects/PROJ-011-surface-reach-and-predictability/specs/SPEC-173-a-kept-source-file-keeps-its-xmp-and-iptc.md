@@ -7,7 +7,7 @@
 task:
   id: SPEC-173
   type: bug                        # epic | story | task | bug | chore
-  cycle: build  # frame | design | build | verify | ship
+  cycle: verify  # frame | design | build | verify | ship
   blocked: false
   priority: high
   complexity: M                    # S | M | L  (L means split it)
@@ -20,7 +20,7 @@ repo:
 
 agents:
   architect: claude-opus-5-6
-  implementer: null                # usually same Claude, different session
+  implementer: claude-sonnet-5-6
   created_at: 2026-12-26
 
 references:
@@ -65,6 +65,39 @@ cost:
         cache_read: 5280888
       estimated_usd: 7.03
       note: "measured after the design push from the session JSONL, deduped by message.id (max output_tokens); 23 messages, all Opus, no subagents; Opus $5/$25, cache_creation x1.25, cache_read x0.10; excludes this cost commit's own turns"
+    - cycle: build
+      agent: claude-sonnet-5-6
+      interface: claude-code
+      tokens_total: 16439022
+      tokens_breakdown:
+        input: 136
+        output: 98343
+        cache_creation: 310227
+        cache_read: 16030316
+      estimated_usd: 7.45
+      note: "measured before the final commit from the session JSONL, deduped by message.id (max output_tokens); 66 messages, all Sonnet, no subagents; Sonnet $3/$15, cache_creation x1.25, cache_read x0.10; excludes the final commit, push, PR body edit and report"
+    - cycle: build
+      agent: claude-sonnet-5-6
+      interface: claude-code
+      tokens_total: 6184530
+      tokens_breakdown:
+        input: 70
+        output: 46978
+        cache_creation: 183032
+        cache_read: 5954450
+      estimated_usd: 3.18
+      note: "maintainer's follow-ups, same session: its total by message.id less the entry above, so it includes that entry's final commit and report; Sonnet $3/$15, cache_creation x1.25, cache_read x0.10; measured before this record's commit, the push, the CI wait and the cycle advance"
+    - cycle: build
+      agent: claude-sonnet-5-6
+      interface: claude-code
+      tokens_total: 5303916
+      tokens_breakdown:
+        input: 82
+        output: 23502
+        cache_creation: 116852
+        cache_read: 5163480
+      estimated_usd: 2.34
+      note: "unused allowed parts, same session: its total by message.id less the two entries above, so it includes the previous entry's tail; Sonnet $3/$15, cache_creation x1.25, cache_read x0.10; measured before this record's commit and push"
   totals:
     tokens_total: 0
     estimated_usd: 0
@@ -314,8 +347,21 @@ pub(crate) fn image_data_only(bytes: &[u8], format: ImageFormat) -> Kept
 `AsIs` is returned exactly when the rebuilt bytes equal the input. `CannotRemove` means the file holds something
 outside the list, in a format that is only checked. `CannotCheck` means it doesn't parse to its end, or has no walker.
 
+**A chunk that may appear only once, appearing twice, is `CannotCheck`** (added at build, maintainer): in PNG, every
+kept chunk but `IDAT`, `fdAT` and `fcTL`; in WebP, a second `VP8 ` or `VP8L` (either after either) or a second
+`ALPH`, at the top level or inside one `ANMF` frame. `ANMF` repeats. Dropped chunks may repeat, since they are
+dropped. In JPEG, a second frame header (`C0`–`C3`, `C5`–`C7`, `C9`–`CB`, `CD`–`CF`, in any combination) is refused
+the same way: a JPEG this tool can decode has exactly one. `DHT`, `DAC`, `DQT`, `DRI` and `DNL` may repeat.
+
+**These allowed parts that the rest of the file doesn't use are `CannotCheck`** (added before verify, maintainer).
+The cases listed here are the whole rule:
+- WebP: a file is still or animated. A top-level `VP8 `, `VP8L` or `ALPH` beside `ANIM` or `ANMF` is refused, in
+  either order. So is `ANIM` or `ANMF` when the `VP8X` animation flag is off, and an `ALPH` that isn't followed by
+  a `VP8 ` chunk in the same file or frame.
+- PNG: `fcTL` or `fdAT` with no `acTL` earlier in the file.
+
 **JPEG (rebuilt).**
-- Kept: SOI; SOF0–SOF15, DHT, DAC, DQT, DRI and DNL; SOS with its scan data (stuffed zeros and RST markers
+- Kept: SOI; one frame header (SOF); DHT, DAC, DQT, DRI and DNL; SOS with its scan data (stuffed zeros and RST markers
   included); EOI; `FF` fill bytes before a kept marker.
 - The first `JFIF` APP0, cut to its 14-byte body with the thumbnail size set to 0×0.
 - The Adobe APP14 segment (`is_adobe_colour_transform`), cut to 12 bytes. Without it colours change.
@@ -324,7 +370,7 @@ outside the list, in a format that is only checked. `CannotCheck` means it doesn
   the file.
 
 **PNG (rebuilt).** Each chunk is kept only at its fixed length:
-- `IHDR` 13, `PLTE` ≤768, `IDAT`, `IEND` 0, `tRNS` ≤256, `gAMA` 4, `cHRM` 32, `sRGB` 1, `cICP` 4, `cLLI` 4,
+- `IHDR` 13, `PLTE` ≤768, `IDAT`, `IEND` 0, `tRNS` ≤256, `gAMA` 4, `cHRM` 32, `sRGB` 1, `cICP` 4, `cLLI` 8,
   `mDCV` 24, `sBIT` ≤4, `bKGD` ≤6, `pHYs` 9, `acTL` 8, `fcTL` 26, `fdAT`.
 - Dropped: every other chunk whose name starts in lower case, and everything after `IEND`.
 - `CannotCheck`: any other chunk whose name starts in upper case, or no `IEND`.
@@ -359,7 +405,7 @@ outside the list, in a format that is only checked. `CannotCheck` means it doesn
 - top level: `ftyp`, one `meta`, `mdat`, and `free`/`skip` that hold only zeros;
 - in `meta`: `hdlr` with type `pict` and the name empty, `libavif` or `PictureHandler`; `pitm`; `iloc`; `iinf` with
   only `av01` and `grid` items named empty, `Color`, `Alpha` or `Image`; `iref` with only `auxl`, `dimg`, `prem`;
-  `idat`; `iprp`;
+  `idat`; `iprp`; `dinf` only when it says the data is in this file (one `url ` entry, self-contained, no address);
 - in `ipco`, at their fixed sizes: `ispe`, `pixi`, `av1C`, `colr` of kind `nclx`, `auxC` for alpha, `irot`, `imir`,
   `clap`, `pasp`, `clli`, `mdcv`, `a1op`, `lsel`, `a1lx`;
 - every `mdat` and `idat` byte outside an image item is zero;
@@ -367,8 +413,8 @@ outside the list, in a format that is only checked. `CannotCheck` means it doesn
 
 **Every other format** (ICO included) is `CannotCheck`, so it is never kept.
 
-**The limit, which the module comment and the DEC state:** bytes hidden inside the coded image data itself (after
-the end of a deflate stream, or in a JPEG scan) are not seen. No metadata reader sees them either.
+**The limit, which the module comment and the DEC state:** It does not see data hidden on purpose inside an allowed
+part: in the coded image data, or in a table, palette, colour field or image the file holds but doesn't use.
 
 **A truncated JPEG is kept byte for byte** when the cut falls in scan data, or between segments after the first scan.
 Every byte kept is then either a whole allowed segment or scan data by position, which is the same proof a complete
@@ -473,6 +519,9 @@ Rules:
 - The Q-M3 note prints only when the output is larger, and **replaces** the existing "shipped … larger than" note.
 - `-Q` silences all of them (driven, both paths, exit 0).
 - The existing larger-than note and `win_reason` drop "metadata stripped" from their causes; it is no longer one.
+- Changed at build (maintainer): when a step changed the picture beyond baking its orientation, both name that,
+  `(a step changed the picture)`, a resize included. Otherwise the note reads `(orientation baked / the source is
+  not an image file of the format being written)`. `ExplainTrace::step_changed_picture` carries it; not in the JSON.
 - `build` prints none of these, as it prints no size note today. Its report stays per-target and total counts.
 
 ### Call 9: `--json`
@@ -497,34 +546,48 @@ three checked formats.
 
 ## Acceptance Criteria
 
-- [ ] **AC-1 (`optimize`, pinned and auto).** A kept JPEG ships without XMP, IPTC, EXIF or an unknown segment, and
+- [x] **AC-1 (`optimize`, pinned and auto).** A kept JPEG ships without XMP, IPTC, EXIF or an unknown segment, and
       its bytes equal the clean file's. → FT-1 to FT-4
-- [ ] **AC-2 (`optimize`, pinned and auto).** The same for a kept PNG with XMP or a private chunk, and a kept GIF
+      *Build:* FT-1 to FT-4 green; driven: `xmp.jpg` 1100 → 645 B, pinned and auto.
+- [x] **AC-2 (`optimize`, pinned and auto).** The same for a kept PNG with XMP or a private chunk, and a kept GIF
       with XMP. → FT-5, FT-6, FT-7
-- [ ] **AC-3 (`optimize`, pinned and auto).** A kept WebP ships without XMP or EXIF, its image chunk unchanged.
+      *Build:* FT-5, FT-6, FT-7 green.
+- [x] **AC-3 (`optimize`, pinned and auto).** A kept WebP ships without XMP or EXIF, its image chunk unchanged.
       → FT-8, FT-9
-- [ ] **AC-4 (`optimize`, pinned and auto).** A clean JPEG, PNG, WebP, GIF, BMP, TIFF and AVIF, and a JPEG cut off
+      *Build:* FT-8, FT-9 green; driven: `exif.webp` → 506 B.
+- [x] **AC-4 (`optimize`, pinned and auto).** A clean JPEG, PNG, WebP, GIF, BMP, TIFF and AVIF, and a JPEG cut off
       in its scan, are kept byte for byte. → FT-10 to FT-17
-- [ ] **AC-5 (`optimize`, pinned and auto; stderr).** An AVIF, TIFF or BMP with metadata ships as a larger clean
+      *Build:* FT-10 to FT-17 green on the three OS legs (FT-16 where AVIF is built).
+- [x] **AC-5 (`optimize`, pinned and auto; stderr).** An AVIF, TIFF or BMP with metadata ships as a larger clean
       re-encode, exit 0, with exactly one note giving the cause and the size difference. `-Q` prints nothing.
       → FT-18, FT-19, FT-20, FT-27
-- [ ] **AC-6 (`--json`).** That case adds `source_not_kept`; a clean kept source and a rebuilt one don't have it.
+      *Build:* FT-18, FT-19, FT-20, FT-27 green; notes driven for AVIF, TIFF, BMP.
+- [x] **AC-6 (`--json`).** That case adds `source_not_kept`; a clean kept source and a rebuilt one don't have it.
       → FT-28
-- [ ] **AC-7 (`apply`).** A `watermark`, `flip` or `invert` step before `optimize` is never lost, on a JPEG and a
+      *Build:* FT-28 and the `decide.rs` row green; `--json` driven.
+- [x] **AC-7 (`apply`).** A `watermark`, `flip` or `invert` step before `optimize` is never lost, on a JPEG and a
       PNG. → FT-24, FT-25, FT-26
-- [ ] **AC-8 (`web`, `apply`, `build`).** Each ships a kept source without its metadata, and `build` does so again
+      *Build:* FT-24, FT-25, FT-26 green; `[watermark, optimize]` driven, the output has the mark.
+- [x] **AC-8 (`web`, `apply`, `build`).** Each ships a kept source without its metadata, and `build` does so again
       from its own cache. → FT-29, FT-30, FT-31
-- [ ] **AC-9 (build cache).** An entry written under epoch 1 is not served. → FT-32
-- [ ] **AC-10 (`optimize`, zero-area source).** The file ships without its metadata. → FT-21
-- [ ] **AC-11 (test suite).** Every part Call 1 names as dropped or refused is dropped or refused, and damaged files
+      *Build:* FT-29, FT-30, FT-31 green.
+- [x] **AC-9 (build cache).** An entry written under epoch 1 is not served. → FT-32
+      *Build:* FT-32 green; `main`'s cache read by this binary: `0 cached, 6 rebuilt`, all clean.
+- [x] **AC-10 (`optimize`, zero-area source).** The file ships without its metadata. → FT-21
+      *Build:* FT-21 green.
+- [x] **AC-11 (test suite).** Every part Call 1 names as dropped or refused is dropped or refused, and damaged files
       never panic or keep metadata. → FT-22, FT-23, FT-33
-- [ ] **AC-12 (`optimize`).** A JPEG whose only metadata is EXIF or ICC, with nothing to bake, is kept without it.
+      *Build:* FT-22, FT-23, FT-33 and the added walker rows green on every leg.
+- [x] **AC-12 (`optimize`).** A JPEG whose only metadata is EXIF or ICC, with nothing to bake, is kept without it.
       One with an orientation to bake is still re-encoded upright. → FT-34, FT-35, FT-36
-- [ ] **AC-13 (`--keep-gps`, `meta copy --help`).** The refusal points at the help. The help gives a command that
+      *Build:* FT-34, FT-35, FT-36 green; its four unlisted `lean` tests are in Deviations.
+- [x] **AC-13 (`--keep-gps`, `meta copy --help`).** The refusal points at the help. The help gives a command that
       works as printed, and says that orientation comes back and XMP and IPTC don't. → FT-37, FT-38
-- [ ] **AC-14 (docs).** Every text under "The text build writes" is in place, and
+      *Build:* FT-37, FT-38 green; help and refusal driven.
+- [x] **AC-14 (docs).** Every text under "The text build writes" is in place, and
       `grep -rn 'unconditional\*\? never-bigger' README.md docs/cli-reference.md docs/api-contract.md docs/recipes.md src/cli/mod.rs`
       prints nothing (today it prints 5 lines). → verify reads the diff
+      *Build:* the grep prints nothing (exit 1).
 
 ## Failing Tests
 
@@ -618,32 +681,70 @@ FT-1 to FT-7 compare the output with the clean fixture's bytes. FT-8 and FT-9 as
 `Orientation = 6` into `clean.jpg` in the test. The output is 120×160 and stderr has no `kept`. GREEN on `main`: a
 guard.
 
+**Punch list (2026-12-28)**
+- **FT-39 `a_clean_avif_from_apples_encoder_is_kept_byte_for_byte`** (`tests/kept_source.rs`, gated on `avif`). Red
+  first: `apple.avif pinned: clean source not kept: 3361 -> 3778 B`
+- **FT-40 `a_small_svg_is_not_reported_as_uncheckable`** (gated on `svg`): pinned PNG and auto, output larger than the
+  SVG, no "can't be checked" note and no `source_not_kept`.
+- **FT-41 `a_jpeg_that_cannot_be_checked_is_reencoded_and_says_so`**: `clean.jpg` with two Adobe segments.
+- **FT-42 `a_change_to_transparency_alone_is_not_lost`**: a shape only in the alpha channel, through `[flip, optimize]`.
+  The test first checks that the source is kept when there is no step.
+- FT-24 to FT-26 now assert that the step is visible: the output is nearer the flipped or inverted picture than the
+  source, and the watermark's area is red.
+- Walker rows in `keep.rs`: a `dinf` with its flag cleared (beside `apple.avif` as its clean twin); an 8-byte and a
+  4-byte `cLLI`; a second frame header (same type, `C3`, and one before the real one); a progressive JPEG with several
+  scans; extra text in a GIF loop block; other text as the AVIF handler name. Rows in `decide.rs`: an SVG, HEIC or RAW
+  source, and an output the size of the source.
+
 ### Negative controls (one per independent condition)
 
 Each edits a scratch copy (AGENTS §15). NC-1 to NC-9 are driven, with red sets read off `--lib --test kept_source`,
 not off every test target. Verify reads its sets off a full run.
 
-- **NC-1. `main`'s code under the new tests.** 16 of 24 red: FT-1 to FT-9, FT-18 to FT-21, FT-24 to FT-26. FT-10 to
-  FT-17 stay green. `iptc.jpg pinned: output still contains "Paris"`
+- **NC-1. `main`'s code under the new tests.** Build: the seven changed sources restored from `origin/main` and
+  `keep.rs` removed; `--lib --test kept_source`. 22 of 31 red: FT-1 to FT-9, FT-18 to FT-21, FT-24 to FT-31 and
+  `a_large_comment_does_not_make_a_reencode_win`. FT-10 to FT-17 and FT-36 stay green. FT-32 isn't in this set,
+  because restoring `cache.rs` removes it (NC-5 covers it). `iptc.jpg pinned: output still contains "Paris"`
+  A full run (verify, at `d9d51aaa`): 31 red, 23 of them in `kept_source`.
 - **NC-2. A deny-list for JPEG segments and PNG chunks.** Red: FT-4, FT-6, FT-22.
   `private.png pinned: output still contains "Paris"`
 - **NC-3. Never keep a source.** Red: FT-1 to FT-22 and FT-33. `clean.tiff pinned: clean source not kept: 6168 -> 57810 B`
+  A full run (verify, at `d9d51aaa`): 43 red.
 - **NC-4. Compare dimensions instead of pixels, at both sites.** Red: FT-24, FT-25, FT-26 only.
   `clean.jpg: output is the source, the step was lost`
+  A full run (verify, at `d9d51aaa`) also turns `a_changed_graphic_jpeg_is_offered_a_lossy_candidate` red.
 - **NC-5. `OUTPUT_EPOCH` back to 1.** Red: FT-32. `a leaking epoch 1 entry was served`
+  A full run (verify, at `d9d51aaa`) also turns `check_names_a_tool_change_before_the_drift_lines` red.
 - **NC-6a. Drop the auto Q-M3 note.** Red: FT-18, FT-19, FT-20 on `auto`.
 - **NC-6b. Drop the pinned Q-M3 note.** Red: the same three on `pinned`. `tail.bmp pinned: no size note in ""`
 - **NC-7. Index instead of a bounded read.** Red: FT-23 only, as a failed test and not a crashed run.
   `range end index 2 out of range for slice of length 0`
 - **NC-8. Take the walker away from the zero-area exit only.** Red: FT-21. `zero_area.gif auto: output still contains "Paris"`
 - **NC-9.** NC-6a and NC-6b also show the two paths are tested apart: each leaves the other path's row green.
-- **Not driven; build or verify drives them:**
-  - NC-10: the size to beat stays the source size. Needs a row where a candidate is between the two sizes. Build
-    finds one, or records the search that found none.
-  - NC-11: drop the `is_native()` clause. `tests/input_svg.rs` should go red.
-  - NC-12: drop `source_not_kept` from the JSON. FT-28.
-  - NC-13: ignore `-Q` for the new note. FT-27.
-  - NC-14: skip the "bytes outside are zero" check. FT-33's gap and tail rows, and FT-20.
+- **Driven at build** (NC-5, NC-6a, NC-6b, NC-8, NC-9 were not re-driven):
+  - NC-10: `pick_winner` gets `source_bytes`, and the pinned test compares `encoded.len() >= raw.len()`. Red:
+    `a_large_comment_does_not_make_a_reencode_win` (`pinned: 2203 B shipped`) and FT-7 (`xmp.gif pinned: not the
+    clean image data`).
+  - NC-11: both `is_native()` clauses dropped. **Nothing went red** at build (FT-40 now does, NC-19),
+    `input_svg` and `input_raw` included. The walker's magic-byte checks refuse those bytes anyway. So no test then failed without `is_native()`. It stays
+    (maintainer): it states the rule where the walker only happens to enforce it.
+  - NC-12: the `source_not_kept` write removed from `write_json`. Red: FT-28 and
+    `source_not_kept_is_reported_only_when_set`.
+  - NC-13: `-Q` ignored for the new note at both sites. Red: FT-27 only.
+  - NC-14: both "bytes outside are zero" checks removed. Red: FT-33 (first failing row `bmp gap`) and FT-20
+    (`tail.bmp pinned: output still contains "Paris"`).
+
+- **Punch list** (2026-12-28). Each on its own `git archive` copy of `8817f632` with its own target dir, one full
+  default `cargo test --no-fail-fast` each. An unchanged copy: 1531 passed, 0 failed.
+  - NC-15: the `dinf` rule removed. Red: FT-39, and `more_parts_that_cannot_be_taken_out_are_refused`, whose
+    `apple.avif` twin is then refused (`avif data reference`).
+  - NC-16: the `dinf` body check removed. Red: the same walker row, on the changed byte.
+  - NC-17: the label and equal-size branches removed from `win_reason`. Red: the two `decide.rs` rows.
+  - NC-18: the second-frame-header check removed. Red: `a_second_jpeg_frame_header_cannot_be_checked`.
+  - NC-19: both `is_native()` clauses removed (NC-11's edit). Red: FT-40.
+  - NC-20: the keep comparison ignores alpha, at both sites. Red: FT-42 (`alpha at 0,0`).
+  - NC-21: the GIF loop block keeps any sub-block. Red: `extra_text_in_a_gif_loop_block_is_taken_out`.
+  - NC-22: the AVIF handler name accepts any text. Red: `an_avif_handler_name_with_other_text_is_refused`.
 
 ### Coverage map (shapes × reads)
 
@@ -662,8 +763,9 @@ not off every test target. Verify reads its sets off a full run.
 
 ### Fixtures
 
-`tests/fixtures/kept_source/`, committed, 21 files, 53 KB. `make.py` there regenerates them and needs
-ImageMagick, cwebp, avifenc and exiftool. All are 160×120 except the last. Encoder versions change the bytes, so the
+`tests/fixtures/kept_source/`, committed, 22 files, 57 KB. `make.py` there regenerates them and needs
+ImageMagick, cwebp, avifenc, exiftool and macOS `sips`. All are 160×120 except the last. Encoder versions change the
+bytes, so the
 tests compare fixtures with each other and never with a size literal.
 
 - `clean.*` (B): jpg 645, png 2885, webp 488, gif 2972, bmp 8194 (RLE), tiff 6168 (LZW), avif 591.
@@ -677,6 +779,7 @@ tests compare fixtures with each other and never with a size literal.
     and FT-1 can't fail on `main`.
 - Spliced in Python: `app5.jpg` 668, `private.png` 2910, `tail.bmp` 8207, `truncated.jpg` 643 (the last 2 B cut), and
   `zero_area.gif` 52 (a 0×0 canvas, a 1×1 frame, a comment).
+- `apple.avif` 3361 is `sips -s format avif` of `clean.png`: Apple's encoder, which writes a `dinf` box.
 - Text markers: `GPSLatitude`, `Paris` or `UNKNOWNVENDOR`.
 
 ## Implementation Context
@@ -809,11 +912,15 @@ crustyimg can't remove from that format, or its orientation is baked)".
 > - The size a re-encode must beat is the size of the kept file, not of the user's file.
 > - A new image format, or a new part of an old one, is re-encoded until someone adds it to the list.
 > - Orientation tags in WebP go with the rest of the metadata, as a re-encode already did.
-> - Bytes hidden inside the coded image data are not seen.
+> - A second copy of a chunk that may appear only once means the file can't be checked, so it is re-encoded.
+> - So do these allowed parts that the rest of the file doesn't use: a still picture beside animation frames, animation
+>   parts without the animation flag or control chunk, and a WebP alpha plane with no lossy picture after it.
+> - It does not see data hidden on purpose inside an allowed part: in the coded image data, or in a table, palette,
+>   colour field or image the file holds but doesn't use.
 >
 > ## Validation
 >
-> Right if no kept output holds anything a metadata reader can report, and clean files are still kept byte for byte.
+> Right if no kept output holds metadata that a camera, phone or editor writes, and clean files are still kept byte for byte.
 > Revisit if clean files from a common encoder are re-encoded: its harmless part belongs on the list.
 
 **One pointer line each,** after the title of `DEC-048` and `DEC-075`:
@@ -877,37 +984,140 @@ necessary during build, create a new spec rather than expanding this one.
 
 *Filled in at the end of the **build** cycle, before advancing to verify.*
 
-- **Branch:**
-- **PR (if applicable):**
-- **All acceptance criteria met?** yes/no
+- **Branch:** `fix/spec-173-kept-source` (`0af5c8c8` tests, `6bd278bf` fix, `f5f13cfa` maintainer's follow-ups)
+- **PR (if applicable):** #303, draft
+- **All acceptance criteria met?** yes
 - **New decisions emitted:**
-  - `DEC-NNN` — <title> (if any)
-- **Files this diff touches** — **list every one**, with a phrase on what changed
-  in each. Not "src/foo and tests": the enumeration is what a verify cycle diffs
-  the real change against, and what tells you whether every affected `DEC-*` has
-  the path in its `affected_scope`. SPEC-122's Deviations claimed "`src/operation`
-  and `tests/` only" and was wrong by two `scripts/` files, which left
-  `affected_scope` blind; SPEC-124's build added this section by hand after that
-  lesson and still listed 8 of its 9 files. It is a checklist because it is easy
-  to get wrong from memory — build it from `git diff --name-only`, not recall.
-  - `path/to/file` — <what changed>
+  - `DEC-121` — a kept source ships its image data only, and equal pixels decide whether it may be kept
+- **Files this diff touches** (`git diff --name-only origin/main...HEAD`, plus this spec):
+  - `CHANGELOG.md` — the Fixed entry, the Breaking line, the migration line
+  - `README.md` — "unconditional" removed
+  - `decisions/DEC-048-…md`, `decisions/DEC-075-…md` — one pointer line each
+  - `decisions/DEC-121-a-kept-source-ships-its-image-data-only.md` — new
+  - `docs/api-contract.md` — "unconditional" removed, the larger-file exception
+  - `docs/cli-reference.md` — the two kept-source paragraphs, "unconditional" removed
+  - `docs/recipes.md` — "unconditional" removed
+  - `src/analysis/decide.rs` — `source_not_kept`, summary and reason wording, JSON key, two unit rows
+  - `src/build/cache.rs` — `OUTPUT_EPOCH` 2, FT-32
+  - `src/cli/global_flags.rs` — `R6_KEEP_GPS`
+  - `src/cli/mod.rs` — `meta copy` help, `web` doc comment
+  - `src/cli/ops.rs` — `write_pixel_output` compares pixels and writes what the walker allows
+  - `src/cli/optimize.rs` — comparison, walker, size to beat, zero-area exit, notes; `pipeline_altered_source` removed
+  - `src/metadata/keep.rs` — new: the walker and its unit tests
+  - `src/metadata/mod.rs` — the gated `mod` line
+  - `tests/kept_source.rs` — new, 36 tests
+  - `tests/fixtures/kept_source/` — `make.py` and `app5.jpg`, `clean.{avif,bmp,gif,jpg,png,tiff,webp}`,
+    `apple.avif`, `exif.{avif,jpg,tiff,webp}`, `iptc.jpg`, `private.png`,
+    `tail.bmp`, `truncated.jpg`, `xmp.{gif,jpg,png,webp}`,
+    `zero_area.gif` (git counts every image as binary)
+  - `tests/cli.rs` — FT-34, FT-35 and its sibling, one stale comment
+  - `tests/cli_flags_honest.rs`, `tests/build_lock.rs` — the literals the spec names
+  - `tests/common/mod.rs`, `tests/audit_bench.rs` — one comment each
+  - `tests/keep_gps_workaround.rs` — FT-37, FT-38
+  - this spec — implementer, AC ticks, control cells, this section, cost
+
+**Red, then green.** On `main`'s code each row failed as the spec says. FT-7's first failing assertion is the
+length check, `xmp.gif pinned: not the clean image data` (2978 vs 2972 B): pinned `main` re-encodes, so the needle
+check passes first. FT-10 to FT-17 and FT-36 were green, by design. FT-32: `a leaking epoch 1 entry was served`.
+FT-34, FT-35, its sibling, FT-37, FT-38 and the three literal rows were red. All are green now, except as below.
+
+**Gates, local.** fmt, and clippy for default, `--no-default-features` and `webp-lossy`: clean. Tests: default
+1516/0 (6 ignored), `webp-lossy` 1520/0, lean 1443/**4**. `just wasm-check`, `wasm-test` 57/0, `wasm-test-slim` 55/0.
+`ci-code-paths.sh --self-test` 110 rows, 0 failed.
+
+**CI, run 52234495083 on `6bd278bf`.**
+- ubuntu (job 161529740401): `kept_source` 31 passed (2.45 s), lib 640 passed with the walker tests and FT-32;
+  `no existing recipe golden changed since 81995f5c…`.
+- windows (job 161529740409): `kept_source` 31 passed (2.04 s), lib 630 passed.
+- macos (job 161529740430): `kept_source` 31 passed (1.84 s), lib 640 passed.
+- webp-lossy (161529740315), msrv (161529740299), wasm (161529740406, 57 and 55 passed): pass.
+- ddphotos parity (161529740344): `slim-gate GREEN … 834392 B brotli in 794999..878683 (-0.29% from 836841)`.
+- **lean (job 161529740371): FAIL**, 140 passed, 4 failed in `tests/cli.rs`.
+
+**FT-23 time.** Locally the seven walker tests together take 0.10 s. On CI the whole lib test binary takes at most
+2.2 s.
+
+**Overlap re-check, 2026-12-27 21:27 PST.** No open PRs. The four branches the design left unchecked are old:
+`verify/spec-107-cost-and-timeline` (8 commits, 2026-07-29), `verify/spec-110-orientation` (3, 2026-08-05),
+`verify/spec-111-build-recipes` (3, 2026-08-08), none with a PR, and `verify/spec-171-nc4-scratch` (4, 2026-12-17,
+PR #290 closed).
+
+**Maintainer's follow-ups, 2026-12-28 (`f5f13cfa`).**
+- The four `lean` tests below now use a source that still forces a re-encode, and each asserts it wasn't kept. No
+  renames. `optimize_detailed_icc_…` and `optimize_verify_reports_score` use two Adobe segments: any EXIF
+  classifies a source as a camera photo, so an Orientation tag would have reached the lossy path without the
+  content classification the first test is for, and `diff` doesn't apply the tag, which broke the second (-388).
+  The two `web_…` tests use a quality-50 gradient with ICC and Orientation 2 (2128 → 2188 B): under Orientation 6
+  the gradient re-encodes smaller (2070 from 2308 B).
+- A repeated single-use chunk is `CannotCheck` (Call 1). Red first: all 21 doubled cases read `AsIs`. Animated
+  PNG and WebP files from ffmpeg, ImageMagick and img2webp are still `AsIs`.
+- The larger-than note and `--explain` name a step. Driven with `[watermark, optimize]`:
+  `note: shipped 1625 B, larger than the 645 B source (152% larger) — the source could not ship unchanged (a step
+  changed the picture), so the smallest correct output was kept`. `apply` has no `--explain`, so the reason was
+  driven with `optimize --max 159`: `…no candidate beat the source, but the source could not ship unchanged (a step
+  changed the picture)`.
+- The two "metadata-forced" test comments are rewritten (`tests/common/mod.rs`, `tests/audit_bench.rs`, both
+  outside the spec's file list).
+- Local, final code: fmt, three clippy sets, `wasm-check`, `wasm-test`, `wasm-test-slim`, path self-test clean.
+  Tests: default 1519/0, `lean` 1450/0, `webp-lossy` 1523/0 (6 ignored each).
+
+**Unused allowed parts, 2026-12-28.**
+- Call 1's unused-part rule. Red first: all 18 rows read `AsIs`, each still holding its text.
+- Two existing rows changed: "ALPH twice" now has a `VP8 ` after it, and "second ANIM" sets the animation flag, so
+  each still tests its own rule.
+- Old and new walkers give the same verdict on 28 files from ffmpeg, ImageMagick, img2webp, cwebp and avifenc.
+  Two aren't kept by either: an ffmpeg TIFF, which carries a `Software` tag, and an animated AVIF, whose `avis`
+  brand isn't recognised as an image, so no walker sees it.
+- Local: fmt, three clippy sets, `wasm-check`, `wasm-test`, `wasm-test-slim`, path self-test clean. Tests: default
+  1520/0, `lean` 1451/0, `webp-lossy` 1524/0 (6 ignored each).
+- CI green on `8cf918dd`, `lean` job 162145164607 included.
+
+**CI green on `6e60f1b7`**, run 52400178874: ubuntu (job 162086854520), macos (162086854434), windows
+(162086854516), `lean` (162086854451), `webp-lossy` (162086854344), msrv (162086854377), wasm (162086854357), both
+heic legs, parity and cargo-deny. The CI and gate lines above this block are from `6bd278bf`.
+
+**Punch list, 2026-12-28** (`7c5524eb` behaviour, `8817f632` tests and wording).
+- Behaviour: Apple's `dinf` box is allowed in its one form; a second JPEG frame header is `CannotCheck`; PNG `cLLI`
+  is 8 bytes; `--explain` names an adopted source, or no cause at equal size, instead of "orientation baked".
+- Wording: the unused-part rule and the stated limit say what the walker does; one false test comment removed; eight
+  record ids removed from comments and docs; one doc line re-wrapped.
+- New tests: FT-39 to FT-42 and the walker and reason rows. FT-24 to FT-26 now check the step is visible. The tests
+  for behaviour that already worked were green on the unchanged code.
+- Mutants NC-15 to NC-22: each red set as expected (Negative controls).
+- Local: fmt, three clippy sets, `wasm-check`, path self-test clean. Tests: default 1531/0, `lean` 1460/0,
+  `webp-lossy` 1535/0 (6 ignored each).
+- Real files: clean JPEG (baseline, progressive, gray, CMYK, restart markers, `sips`), MPF, PNG, WebP, GIF, BMP and
+  AVIF from `sips`, ImageMagick, cwebp, avifenc and cjpeg are kept, or kept without their metadata.
+
 - **Deviations from spec:**
-  - [list]
+  - Four `lean` tests the spec didn't list had to change (above). The design ran only `--lib --test kept_source`
+    on `lean`.
+  - `ExplainTrace` has a second new public field, `step_changed_picture` (CHANGELOG `### Breaking`).
+  - FT-27, FT-28 (its AVIF half) and the two AVIF fixture constants are gated on `avif`.
+  - The walker is stricter than the prototype: `VP8X` only first, one `ANIM` after it, `ANMF` only after `ANIM`; a
+    second Adobe APP14 is `CannotCheck` (dropping it could change colours); a TIFF page that names a field twice,
+    or more data ranges than the file has bytes, is `CannotCheck`; one AVIF `ftyp`; bounded AV1 scanning.
+  - With `source_not_kept` set, `win_reason` names no cause: "(orientation baked)" would be false there.
+  - "Nothing may be kept and nothing was encoded" returns `SinkError::Encode` (exit 5).
+  - Extra tests: the NC-10 row, two `decide.rs` rows, walker rows for the stricter checks.
+  - Fixtures use literal `include_bytes!` paths, which the CI path self-test requires.
+  - A test comment in `tests/cli.rs` and a test heading in `optimize.rs` were reworded.
 - **Follow-up work identified:**
-  - [any new specs for the stage's backlog]
+  - NC-11's gap, that no test failed without the `is_native()` clause, is closed by FT-40.
+  - None for the walker's unused parts: a picture beside the frames of an animated WebP, and the other cases in
+    Call 1's unused-part rule, are now refused (above).
 
 ### Build-phase reflection (3 questions, short answers)
 
-Process-focused: how did the build go? What friction did the spec create?
-
 1. **What was unclear in the spec that slowed you down?**
-   — <answer>
-
+   — Little. "Misplaced" `VP8X`/`ANIM`/`ANMF` wasn't defined, and Call 1 says "the" Adobe segment without saying
+   what a second one is.
 2. **Was there a constraint or decision that should have been listed but wasn't?**
-   — <answer>
-
+   — The CI path self-test's literal-path rule for `include_bytes!`. And the existing-test list needed a full run
+   of the `lean` leg.
 3. **If you did this task again, what would you do differently?**
-   — <answer>
+   — Run all three feature sets before the second checkpoint's controls, and not edit a test file while a
+   background run is compiling it.
 
 ---
 

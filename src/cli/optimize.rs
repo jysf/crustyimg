@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::image::Image;
+use crate::metadata::keep::{image_data_only, Kept, NotKept};
 use crate::operation::{OperationParams, OperationRegistry, RegistryError};
 use crate::pipeline::{OnRefusal, Pipeline, SkippedStep};
 use crate::quality::{self, LossyFormat, SearchConfig};
@@ -745,8 +746,8 @@ pub(super) fn run_optimize(
         //   asking for a JPEG. It gets the SAME never-bigger guarantee the
         //   auto-decide path already has (`decide::pick_winner`): a same-format
         //   re-encode that would not beat the source keeps the source instead
-        //   (`ops::write_pixel_output`), unless the pipeline already made the raw
-        //   source an invalid output (`pipeline_altered_source`).
+        //   (`ops::write_pixel_output`), as long as the pipeline left every pixel
+        //   unchanged and the source can ship without metadata.
         let never_bigger = pinned && profile != ProfileArg::Preserve;
         return run_pixel_op(
             pipeline,
@@ -929,34 +930,31 @@ fn optimize_pipeline(max: Option<u32>) -> Result<Pipeline, CliError> {
     Ok(pipeline)
 }
 
-/// Did an `optimize` pixel-lane pipeline alter the image in a way that makes the
-/// RAW source bytes an invalid output — not merely a *bigger* one?
-///
-/// `optimize`'s `auto-orient` prefix bakes EXIF orientation into the pixels and
-/// strips the ENTIRE metadata bundle (privacy, incl. GPS — DEC-017), and `--max`
-/// (or a `--max-size` search's own downscale) can resize. So the raw source is a
-/// faithful stand-in for the pipeline's output only when:
-/// - the source carried no EXIF or ICC to strip (an orientation flip that keeps
-///   the same width/height still carries an EXIF tag, so the metadata check alone
-///   catches it — dimensions don't need to change for the source to be invalid);
-///   AND
-/// - the output's dimensions match the source's (nothing resized).
-///
-/// Otherwise, shipping the raw source would leak metadata, keep a wrong
-/// orientation, or hand back the wrong dimensions — wrong, not just larger.
-///
-/// Shared by two call sites that both need this exact judgement: the auto-decide
-/// passthrough fallback below (`optimize_decide_one`, SPEC-084's never-bigger
-/// guarantee) and the pinned-path never-bigger guard
-/// (`ops::write_pixel_output`, SPEC-113) — so the two paths agree on what "the
-/// source is a valid output" means.
-pub(super) fn pipeline_altered_source(
-    source_info: &crate::image::ImageInfo,
-    out_info: &crate::image::ImageInfo,
-) -> bool {
-    source_info.has_exif
-        || source_info.has_icc
-        || (out_info.width, out_info.height) != (source_info.width, source_info.height)
+/// The note for a re-encode that shipped although it is larger than the source,
+/// because the source itself could not ship. `why` is a [`NotKept::report_key`].
+pub(super) fn source_not_kept_note(
+    out: u64,
+    source: u64,
+    format: ::image::ImageFormat,
+    why: &str,
+) -> String {
+    let container = match format {
+        ::image::ImageFormat::Avif => Some("an AVIF"),
+        ::image::ImageFormat::Tiff => Some("a TIFF"),
+        ::image::ImageFormat::Bmp => Some("a BMP"),
+        _ => None,
+    };
+    let cause = match container {
+        Some(container) if why == NotKept::CannotRemove.report_key() => {
+            format!("its metadata can't be removed from {container} without re-encoding")
+        }
+        _ => "the source can't be checked for metadata, so it was re-encoded".to_owned(),
+    };
+    format!(
+        "wrote {}, {} larger than the source: {cause}",
+        fmt_bytes(out),
+        fmt_bytes(out.saturating_sub(source)),
+    )
 }
 
 /// One solved candidate: its measured outcome plus the encoded bytes to ship if
@@ -979,8 +977,8 @@ fn fast_lossy_quality(_fmt: ::image::ImageFormat) -> u8 {
     crate::sink::FAST_LOSSY_QUALITY
 }
 
-/// The compact LOSSY re-encode format for the metadata-forced fallback (SPEC-084
-/// never-bigger), used only when a **lossy-family source** landed in a bucket whose
+/// The compact LOSSY re-encode format for the never-bigger fallback re-encode,
+/// used only when a **lossy-family source** landed in a bucket whose
 /// shortlist offers only lossless candidates (a graphic-classified photo, or any
 /// lossy source with an ICC profile). A lossless re-encode of a lossy source blows up
 /// several-fold; a lossy re-encode in the source's own family (or JPEG) stays
@@ -1167,9 +1165,7 @@ fn optimize_decide_one(
     // source's raw bytes are never a valid output, so neither passthrough
     // exit below may ship them.
     let source_container = img.source_container();
-    // Capture the source's shape + metadata BEFORE the pipeline consumes it: a raw
-    // passthrough is only faithful when the pipeline changed nothing `optimize`
-    // promised to change (see `pipeline_altered_source` below).
+    // Capture the source's shape BEFORE the pipeline consumes it.
     let source_info = img.info();
     // The source's alpha, or alpha a step adds (a translucent pad): the format
     // is chosen after the pipeline, so it must not offer one that drops it.
@@ -1187,11 +1183,17 @@ fn optimize_decide_one(
     // format `source_format` names (SPEC-115): a degenerate SVG/HEIC/RAW has
     // nothing correct to emit (no pipeline ran, so there is no re-encode to fall
     // back to either), so it fails with the typed analysis error instead of
-    // shipping the raw non-raster bytes under a raster label.
+    // shipping the raw non-raster bytes under a raster label. A file that can't
+    // ship without metadata fails the same way.
     let analysis = match crate::analysis::Analysis::compute(&img) {
         Ok(a) => a,
         Err(e) => {
-            if source_container.is_native() {
+            let kept = match image_data_only(&raw, source_format) {
+                Kept::AsIs => Some(raw),
+                Kept::Rebuilt(bytes) => Some(bytes),
+                Kept::No(_) => None,
+            };
+            if let Some(raw) = kept.filter(|_| source_container.is_native()) {
                 let output = OptimizeOutput::Passthrough {
                     raw,
                     ext: metadata_output_ext(input, &[]),
@@ -1209,16 +1211,39 @@ fn optimize_decide_one(
         }
     };
 
+    // The pipeline consumes `img`, so keep the source to compare against. An
+    // adopted source (SVG, HEIC, RAW) never ships, so it needs no copy.
+    let source = source_container.is_native().then(|| img.clone());
+
     let run = pipeline.run_with(img, on_refusal)?;
     let skipped = run.skipped;
     let out_img = run.image;
 
-    // Did the pipeline alter the image in a way that makes the RAW source an invalid
-    // output? See `pipeline_altered_source` — shared with the pinned-path
-    // never-bigger guard (SPEC-113, `ops::write_pixel_output`) so the two paths
-    // agree on what "the source is a valid output" means.
-    let out_info = out_img.info();
-    let pipeline_altered = pipeline_altered_source(&source_info, &out_info);
+    // The source may stand in for a re-encode only when every pixel is unchanged
+    // and the file is really of the format it reports; then only its image data
+    // ships. The pinned-path guard (`ops::write_pixel_output`) applies the same
+    // two tests and the same walker.
+    let unchanged = source
+        .as_ref()
+        .is_some_and(|source| out_img.pixels() == source.pixels());
+    // Whether a step changed the picture, beyond baking its orientation: what a
+    // larger output is blamed on.
+    let step_changed_picture = match source {
+        Some(source) if !unchanged => {
+            out_img.pixels() != auto_orient_prefix()?.run(source)?.pixels()
+        }
+        _ => false,
+    };
+    let (kept, not_kept) = match unchanged.then(|| image_data_only(&raw, source_format)) {
+        Some(Kept::AsIs) => (Some(raw), None),
+        Some(Kept::Rebuilt(bytes)) => (Some(bytes), None),
+        Some(Kept::No(why)) => (None, Some(why)),
+        None => (None, None),
+    };
+    // What a candidate must beat: the bytes that would ship if none did.
+    let bar = kept
+        .as_ref()
+        .map_or(source_bytes, |bytes| bytes.len() as u64);
 
     let built = BuiltCodecs {
         webp_lossy: cfg!(feature = "webp-lossy"),
@@ -1242,16 +1267,11 @@ fn optimize_decide_one(
         encode_ms += t.elapsed().as_secs_f64() * 1000.0;
     }
     let outcomes: Vec<_> = solved.iter().map(|s| s.outcome).collect();
-    let winner = decide::pick_winner(&outcomes, source_bytes, source_format);
+    let winner = decide::pick_winner(&outcomes, bar, source_format);
 
-    // When nothing beats the source but the pipeline altered the image, the raw
-    // source is NOT a valid output (wrong orientation / un-stripped metadata) — we
-    // must ship a processed, stripped result. Ship the SMALLEST CORRECT one.
-    //
-    // Same branch, a FOURTH reason (SPEC-115): when the source container is an
-    // adopted stand-in (SVG/HEIC/RAW), the raw bytes are never a valid output
-    // regardless of what the pipeline did — there is no passthrough to fall back
-    // to, only "the smallest correct re-encode", exactly like `pipeline_altered`.
+    // When nothing beats the source and the source may not ship (the picture
+    // changed, the file holds metadata that can't be removed, or it is an adopted
+    // SVG/HEIC/RAW stand-in), ship the SMALLEST CORRECT re-encode.
     //
     // A graphic bucket offers only lossless candidates, and a lossless re-encode of a
     // *lossy* source (a photo that classified as a graphic, or any lossy source with
@@ -1259,12 +1279,12 @@ fn optimize_decide_one(
     // lossy candidate in the shortlist, add one compact lossy re-encode (its own
     // family, or JPEG) and let it compete — never ship a lossless blow-up
     // (SPEC-084 never-bigger). If even the smallest correct output still exceeds the
-    // source (a genuine case: stripping metadata forces a re-encode that can't beat an
-    // already-tight source), we ship it anyway — but the report tells the truth
+    // source (a genuine case: a baked orientation forces a re-encode that can't beat
+    // an already-tight source), we ship it anyway — but the report tells the truth
     // ("N% larger"), it is never clamped to a break-even "0% smaller".
     let winner = match winner {
         Some(i) => Some(i),
-        None if pipeline_altered || !source_container.is_native() => {
+        None if kept.is_none() => {
             let has_lossy = solved
                 .iter()
                 .any(|s| s.outcome.disposition == Disposition::Lossy);
@@ -1282,22 +1302,28 @@ fn optimize_decide_one(
         None => None,
     };
 
-    let output = match winner {
-        Some(i) => {
+    let output = match (winner, kept) {
+        (Some(i), _) => {
             let win = &solved[i];
             OptimizeOutput::Encoded {
                 bytes: win.encoded.clone(),
                 ext: win.ext.clone(),
             }
         }
-        None => OptimizeOutput::Passthrough {
+        (None, Some(raw)) => OptimizeOutput::Passthrough {
             raw,
             ext: metadata_output_ext(input, &[]),
         },
+        // Nothing may be kept and nothing was encoded: an error, never an empty file.
+        (None, None) => {
+            return Err(
+                crate::sink::SinkError::Encode("no format to re-encode into".to_owned()).into(),
+            );
+        }
     };
     let out_bytes = match winner {
         Some(i) => solved[i].outcome.bytes,
-        None => source_bytes,
+        None => bar,
     };
 
     // The winner is scored only when `always_score` is set (SPEC-085's `web` verb
@@ -1372,6 +1398,10 @@ fn optimize_decide_one(
             total_ms: start.elapsed().as_secs_f64() * 1000.0,
         }),
         source_container_label: source_container_label(source_container),
+        source_not_kept: not_kept
+            .filter(|_| out_bytes > source_bytes)
+            .map(NotKept::report_key),
+        step_changed_picture,
     };
 
     Ok(DecideOne {
@@ -1556,20 +1586,30 @@ fn emit_optimize_report(
     // so explicitly on stderr — on EVERY channel, including `--json` (whose report
     // goes to stdout, leaving the user no heads-up otherwise). `web` downscales to a
     // dimension bound, so an already-small large-dimension source can re-encode
-    // larger; `optimize` hits this only on the rare metadata-forced re-encode, or
-    // (SPEC-115) a source whose container cannot ship as the format it reports at
-    // all (SVG/HEIC/RAW). Either way the source could not ship unchanged, so the
+    // larger; `optimize` hits this when the picture changed, when the source holds
+    // metadata that can't be removed (which has its own, more exact note), or
+    // when its container cannot ship as the format it reports at all
+    // (SVG/HEIC/RAW). Either way the source could not ship unchanged, so the
     // smallest correct output was kept — and the never-bigger wording must not hide
     // it. Respects `--quiet` like the other stderr diagnostics; the `--json` flag
     // still carries the machine signal.
     if !global.quiet {
         if let Some(t) = trace {
-            if t.exceeds_source() {
+            if let Some(why) = t.source_not_kept {
+                eprintln!(
+                    "{label}: note: {}",
+                    source_not_kept_note(t.out_bytes, t.source_bytes, t.source_format, why)
+                );
+            } else if t.exceeds_source() {
+                let cause = if t.step_changed_picture {
+                    "a step changed the picture"
+                } else {
+                    "orientation baked / the source is not an image file of the format being written"
+                };
                 eprintln!(
                     "{label}: note: shipped {} B, larger than the {} B source ({}% larger) — the \
-                     source could not ship unchanged (metadata stripped / orientation baked / \
-                     resized to the requested bound / the source is not an image file of the \
-                     format being written), so the smallest correct output was kept",
+                     source could not ship unchanged ({cause}), so the smallest correct output \
+                     was kept",
                     t.out_bytes,
                     t.source_bytes,
                     -t.savings_percent(),
@@ -2045,7 +2085,7 @@ pub(super) fn run_responsive(
 mod tests {
     use super::*;
 
-    // ── SPEC-084: metadata-forced never-bigger fallback format ────────────────
+    // ── Never-bigger fallback format ──────────────────────────────────────────
 
     /// The compact lossy fallback picks the source's own lossy family when built,
     /// else a baseline JPEG — and refuses (keeps lossless) only when there is no

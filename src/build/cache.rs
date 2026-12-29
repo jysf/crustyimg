@@ -95,7 +95,7 @@ pub const CACHE_SCHEMA_VERSION: u32 = 1;
 ///
 /// Starts at 1; 0 means "a lockfile written before the epoch existed". Never
 /// reset at a release.
-pub const OUTPUT_EPOCH: u32 = 1;
+pub const OUTPUT_EPOCH: u32 = 2;
 
 /// The digest of the committed golden corpus that [`OUTPUT_EPOCH`] was recorded
 /// against (`corpus_digest` in `tests/recipe_corpus_output.rs`).
@@ -942,6 +942,38 @@ mod tests {
 
         assert_eq!(got.ext, "png");
         assert_eq!(got.bytes, bytes);
+    }
+
+    /// An entry stored by a build at epoch 1, which could keep a source with its
+    /// metadata, must be a miss now.
+    #[test]
+    fn an_entry_written_under_epoch_1_is_not_served() {
+        let (_d, cache) = temp_cache();
+        let recipe = hash_bytes(b"recipe");
+        let input = hash_bytes(b"input");
+        let features = feature_signature();
+        let old = compute_key_with_schema(
+            CACHE_SCHEMA_VERSION,
+            1,
+            OUTPUT_EPOCH_GOLDEN_DIGEST,
+            "0.8.2",
+            &features,
+            &recipe,
+            None,
+            "jpg",
+            &input,
+        );
+        cache.store(&old, "jpg", b"GPSLatitude").unwrap();
+        assert!(
+            cache.lookup(&old).unwrap().is_some(),
+            "the epoch 1 key must find its own entry"
+        );
+
+        let now = compute_key("0.8.2", &features, &recipe, None, "jpg", &input);
+        assert!(
+            cache.lookup(&now).unwrap().is_none(),
+            "a leaking epoch 1 entry was served"
+        );
     }
 
     #[test]

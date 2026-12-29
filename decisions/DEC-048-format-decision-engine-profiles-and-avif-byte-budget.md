@@ -38,6 +38,8 @@ tags:
 
 # DEC-048: format auto-decision engine — decision tree, web/docs/preserve profiles, winner rule, AVIF-byte-budget-only, and the planner seam
 
+*Amended by DEC-121 (2026-12): a kept source ships its image data only.*
+
 ## Decision
 
 `optimize` gains a **candidate-format decision engine** that fires only when the user has **not**

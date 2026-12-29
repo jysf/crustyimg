@@ -4112,7 +4112,11 @@ fn optimize_verify_reports_score() {
     }
 
     let dir = tempfile::tempdir().unwrap();
-    let in_path = write_bytes(&dir, "photo.jpg", &common::jpeg_with_exif(256, 256));
+    // Two Adobe segments force a re-encode: a source that can be kept is, and
+    // there is nothing to score. The pixels stay put, so `diff` below compares the
+    // same picture; it would not apply an Orientation tag.
+    let src = with_two_adobe_segments(&common::jpeg_with_exif(256, 256));
+    let in_path = write_bytes(&dir, "photo.jpg", &src);
     let out_dir = dir.path().join("out");
 
     // Human summary (default reporter) must carry the ssim readout.
@@ -4138,6 +4142,12 @@ fn optimize_verify_reports_score() {
         stderr_str(&summary)
     );
 
+    assert!(
+        !stderr_str(&summary).contains("kept jpeg"),
+        "the source must not be kept: {}",
+        stderr_str(&summary)
+    );
+
     // JSON explain must carry the score too; capture the machine-readable value.
     let json_out = Command::new(BIN)
         .args([
@@ -4157,6 +4167,10 @@ fn optimize_verify_reports_score() {
         stderr_str(&json_out)
     );
     let json = stdout_str(&json_out);
+    assert!(
+        !json.contains("\"winner\":null"),
+        "a re-encode must ship: {json}"
+    );
     let ssim = json_number(&json, "ssim")
         .unwrap_or_else(|| panic!("`--verify --explain=json` must carry an ssim field: {json}"));
     assert!(
@@ -4167,7 +4181,8 @@ fn optimize_verify_reports_score() {
     // Independently score the shipped output against the input via `diff` — the
     // `--verify` readout must match it within tolerance (they measure the same
     // degradation; the tolerance covers the decode/rounding paths).
-    let (out_path, _) = optimize_single_output(&out_dir);
+    let (out_path, bytes) = optimize_single_output(&out_dir);
+    assert_ne!(bytes, src, "the source must not be kept");
     let diff = Command::new(BIN)
         .args([
             "diff",
@@ -4596,6 +4611,26 @@ fn optimize_max_size_still_budget() {
     );
 }
 
+/// A gradient saved at a low quality, with an ICC profile and Orientation 2 (a
+/// mirror). Baking the mirror forces a re-encode, and the higher quality it is
+/// re-encoded at makes it larger than this source.
+#[cfg(not(any(feature = "avif", feature = "webp-lossy")))]
+fn mirrored_low_quality_jpeg_with_icc() -> Vec<u8> {
+    let pixels = image::load_from_memory(&common::gradient_jpeg(200, 150)).unwrap();
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 50)
+        .encode_image(&pixels)
+        .unwrap();
+    common::wrap_with_orientation_app1(&common::jpeg_with_icc(&jpeg), 2)
+}
+
+/// `jpeg` with two Adobe colour segments, both saying `YCbCr`, so it decodes to
+/// the same pixels.
+fn with_two_adobe_segments(jpeg: &[u8]) -> Vec<u8> {
+    let adobe = b"\xFF\xEE\x00\x0EAdobe\x00\x64\x00\x00\x00\x00\x01";
+    [&jpeg[..2], adobe, adobe, &jpeg[2..]].concat()
+}
+
 /// A metadata-carrying, detailed LOSSY source must ship a compact LOSSY re-encode —
 /// never a lossless WebP/PNG blow-up (SPEC-084 never-bigger, Finding 1). The source is
 /// a detailed gradient JPEG carrying an ICC profile, so the raw bytes can't pass
@@ -4615,7 +4650,11 @@ fn optimize_max_size_still_budget() {
 #[test]
 fn optimize_detailed_icc_source_ships_lossy_disposition() {
     let dir = tempfile::tempdir().unwrap();
-    let src = common::detailed_jpeg_with_icc(256, 256);
+    // Two Adobe segments mean the file can't be checked, so it is never kept. An
+    // Orientation tag would force the re-encode too, but any EXIF classifies the
+    // source as a camera photo, and this must get there from its content.
+    let src = with_two_adobe_segments(&common::detailed_jpeg_with_icc(256, 256));
+    assert_eq!(common::orientation_of(&src), None, "no EXIF in the source");
     let in_path = write_bytes(&dir, "detailed_icc.jpg", &src);
     let out_dir = dir.path().join("out");
 
@@ -4639,7 +4678,11 @@ fn optimize_detailed_icc_source_ships_lossy_disposition() {
     // would pin the codec set, not the guarantee.)
     assert!(
         !json.contains("\"winner\":null"),
-        "a metadata-carrying source cannot pass through — something must ship: {json}"
+        "a source that can't be checked cannot pass through — something must ship: {json}"
+    );
+    assert!(
+        json.contains("\"class\":\"photograph\""),
+        "the detailed content must classify as a photograph: {json}"
     );
     assert!(
         json.contains("\"disposition\":\"lossy\""),
@@ -4651,6 +4694,7 @@ fn optimize_detailed_icc_source_ships_lossy_disposition() {
     );
 
     let (out_path, bytes) = optimize_single_output(&out_dir);
+    assert_ne!(bytes, src, "the source must not be kept");
 
     // The byte-level guard is the report's HONESTY, checked against the file on disk
     // (SPEC-109 AC-5). The bound this replaces was self-referential — a lossless WebP
@@ -4698,23 +4742,10 @@ fn optimize_detailed_icc_source_ships_lossy_disposition() {
     );
 }
 
-/// The SPEC-084 **metadata-forced lossy fallback** (`src/cli/optimize.rs`) still has a
-/// live end-to-end route, and this is it.
-///
-/// SPEC-105's comment on the test above claimed the scenario was "only reachable via
-/// the misclassification this spec removes". That is false. The branch needs three
-/// things at once — a lossy-family source, a bucket offering ONLY lossless candidates,
-/// and metadata that forbids a raw passthrough — and a real hard-edged graphic JPEG
-/// with an ICC profile supplies all three without any misclassification: the committed
-/// `checker_graphic.jpg` measures luma entropy 2.78, so it is a `graphic-logo` on the
-/// merits.
-///
-/// The proof that the branch was reached is the shortlist itself. A `LosslessFlat`
-/// bucket never shortlists a lossy candidate, so a lossy candidate in the report can
-/// only have been appended by the fallback. Delete or mis-condition that call site and
-/// this goes red (SPEC-109 AC-6).
+/// A graphic JPEG whose only extra is a colour profile is kept without it: there
+/// is nothing to re-encode, so the file that ships is the graphic itself.
 #[test]
-fn spec_084_metadata_forced_fallback_is_reached() {
+fn optimize_keeps_a_graphic_jpeg_without_its_icc_profile() {
     const GRAPHIC: &[u8] = include_bytes!("fixtures/classify/checker_graphic.jpg");
 
     let dir = tempfile::tempdir().unwrap();
@@ -4734,59 +4765,60 @@ fn spec_084_metadata_forced_fallback_is_reached() {
         .unwrap();
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_str(&out));
     let json = stdout_str(&out);
+    assert!(json.contains("\"winner\":null"), "{json}");
 
-    // Precondition: it really is a graphic, on the merits, with no misclassification
-    // involved. If this ever flips the test below stops testing the fallback, so it
-    // is asserted rather than assumed.
-    assert!(
-        json.contains("\"class\":\"graphic-logo\""),
-        "the committed checker graphic must classify as a graphic, got: {json}"
-    );
-    // The fallback fired. A `LosslessFlat` shortlist is lossless-only by
-    // construction, so a lossy candidate in this report can only have been appended
-    // by the branch under test — this is the assertion that goes red if that call
-    // site is deleted or mis-conditioned.
-    assert!(
-        json.contains("\"disposition\":\"lossy\""),
-        "the metadata-forced lossy fallback must add a lossy candidate to a \
-         lossless-only shortlist, got: {json}"
-    );
-
-    // What it ships is the SMALLEST correct candidate, which for a hard-edged
-    // 8-colour checkerboard is the lossless WebP — a lossy re-encode of a
-    // checkerboard is bigger, not smaller. That is the branch working as written:
-    // it widens the field, it does not force lossy.
-    //
-    // And the smallest correct output is still larger than this already-tight JPEG
-    // source. SPEC-084 does NOT promise never-bigger here — stripping the ICC forces
-    // a re-encode that cannot beat the source — it promises the report says so
-    // rather than clamping to a break-even "0% smaller". Assert the honesty, since
-    // that is the actual guarantee.
-    assert!(
-        json.contains("\"larger_than_source\":true"),
-        "a re-encode that cannot beat the source must say so in the report: {json}"
-    );
-    assert!(
-        json.contains("\"savings_percent\":-"),
-        "…and report negative savings rather than clamping to zero: {json}"
-    );
     let (out_path, bytes) = optimize_single_output(&out_dir);
-    assert_ne!(
-        bytes, src,
-        "the ICC forbids a raw passthrough — a re-encode must actually have happened"
+    assert!(
+        bytes == GRAPHIC,
+        "{} B shipped, not the graphic",
+        bytes.len()
     );
 
-    // The ICC that forced the re-encode must be gone.
     let info = Command::new(BIN)
         .args(["info", "--json", out_path.to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(info.status.code(), Some(0), "stderr: {}", stderr_str(&info));
     let info_stdout = String::from_utf8_lossy(&info.stdout);
-    assert!(
-        info_stdout.contains("\"has_icc\":false"),
-        "ICC must be stripped from the fallback output: {info_stdout}"
+    assert!(info_stdout.contains("\"has_icc\":false"), "{info_stdout}");
+}
+
+/// A graphic is offered lossless candidates only. When the picture was changed, so
+/// the source cannot ship, a lossy source also gets one lossy candidate, so that a
+/// lossless blow-up is not the only choice. The proof the branch ran is the
+/// shortlist: a lossy candidate here can only have been appended by it.
+#[test]
+fn a_changed_graphic_jpeg_is_offered_a_lossy_candidate() {
+    const GRAPHIC: &[u8] = include_bytes!("fixtures/classify/checker_graphic.jpg");
+
+    let dir = tempfile::tempdir().unwrap();
+    let in_path = write_bytes(&dir, "graphic.jpg", GRAPHIC);
+    let recipe = write_bytes(
+        &dir,
+        "r.toml",
+        b"version = \"1\"\n[[step]]\nop = \"flip\"\naxis = \"horizontal\"\n\
+          [[step]]\nop = \"optimize\"\n",
     );
+    let out_dir = dir.path().join("out");
+
+    let out = Command::new(BIN)
+        .args([
+            "apply",
+            "--recipe",
+            recipe.to_str().unwrap(),
+            in_path.to_str().unwrap(),
+            "--out-dir",
+            out_dir.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_str(&out));
+    let json = stdout_str(&out);
+    assert!(json.contains("\"class\":\"graphic-logo\""), "{json}");
+    assert!(json.contains("\"disposition\":\"lossy\""), "{json}");
+    assert!(json.contains("\"winner\":0"), "{json}");
+    assert!(json.contains("\"larger_than_source\":true"), "{json}");
 }
 
 // ── SPEC-085: `web` flagship verb + bundled-recipe registry ───────────────────
@@ -5180,11 +5212,11 @@ fn web_reads_raw_input() {
 #[test]
 fn web_output_larger_than_original_is_surfaced() {
     let dir = tempfile::tempdir().unwrap();
-    // A small, simple, already near-optimally-compressed JPEG carrying an ICC
-    // profile: `web` must strip it (DEC-017), and the fixed-quality re-encode this
-    // leg's lossless-only shortlist falls back to (no lossy codec is built) has no
-    // room to beat a source this close to optimal already.
-    let src = common::jpeg_with_icc(&common::gradient_jpeg(200, 150));
+    // A small, simple, already tightly compressed JPEG carrying an ICC profile
+    // and Orientation 2: `web` must bake the mirror, so the source can't be kept,
+    // and the fixed-quality re-encode this leg's lossless-only shortlist falls
+    // back to (no lossy codec is built) can't get down to the source's size.
+    let src = mirrored_low_quality_jpeg_with_icc();
     let in_path = write_bytes(&dir, "tiny_big.jpg", &src);
     let out_dir = dir.path().join("out");
 
@@ -5225,6 +5257,12 @@ fn web_output_larger_than_original_is_surfaced() {
     // stdout), so a human is told the flagship shrink verb shipped a bigger file.
     let err = stderr_str(&out);
     assert!(
+        !json.contains("\"winner\":null")
+            && !err.contains("without its metadata")
+            && err.contains("orientation baked"),
+        "the source must not be kept: {json} {err}"
+    );
+    assert!(
         err.contains("note:") && err.contains("larger than the"),
         "stderr must carry an explicit larger-than-source note: {err}"
     );
@@ -5244,7 +5282,7 @@ fn web_output_larger_than_original_is_surfaced() {
 #[test]
 fn web_larger_than_original_noted_on_default_channel() {
     let dir = tempfile::tempdir().unwrap();
-    let src = common::jpeg_with_icc(&common::gradient_jpeg(200, 150));
+    let src = mirrored_low_quality_jpeg_with_icc();
     let in_path = write_bytes(&dir, "tiny_big.jpg", &src);
     let out_dir = dir.path().join("out");
 
@@ -5259,6 +5297,12 @@ fn web_larger_than_original_noted_on_default_channel() {
         .unwrap();
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_str(&out));
     let err = stderr_str(&out);
+    assert!(
+        !err.contains("kept jpeg")
+            && !err.contains("without its metadata")
+            && err.contains("orientation baked"),
+        "the source must not be kept: {err}"
+    );
     assert!(err.contains("larger"), "summary must read 'larger': {err}");
     assert!(
         err.contains("note:"),
@@ -5940,7 +5984,7 @@ fn promoted_alpha_photo_gets_a_webp_fallback_on_the_lean_leg() {
 /// under test cannot fail
 /// ([[fixtures-from-the-code-under-test-cannot-fail]]). `sips -s formatOptions
 /// 15` (the driven reproducer in the spec) embeds a small EXIF segment by
-/// default, which would make `pipeline_altered_source` true and defeat the very
+/// default, which a kept file would not carry, defeating the very
 /// scenario this fixture exists to cover — so this fixture was made with
 /// `magick -size 256x256 plasma:fractal -depth 8 base.png` then
 /// `magick base.png -strip -quality 15 already_compressed.jpg` (`-strip` drops
@@ -6167,24 +6211,13 @@ fn optimize_auto_path_is_unchanged() {
 /// The metadata carve-out on the pinned path — SPEC-113's own named trap, and
 /// the one inner condition its seven tests never exercised.
 ///
-/// The guard keeps the source only when the pipeline did not already make those
-/// raw bytes an INVALID output. `optimize` bakes orientation and strips the whole
-/// metadata bundle (DEC-017, GPS included), so when the source carries EXIF or
-/// ICC, shipping it verbatim would leak exactly what the verb promises to remove.
-/// `pipeline_altered_source` is what stops that, and the guard must stand down
-/// even though the re-encode is LARGER.
+/// A kept source ships without its metadata (GPS included), so a JPEG whose only
+/// extra is EXIF is smaller afterwards and needs no re-encode.
 ///
-/// Why this needed its own fixture: `already_compressed.jpg` is built with
-/// `-strip`, so every other SPEC-113 test runs with `pipeline_altered_source`
-/// false. A coarse "revert the whole guard" control cannot surface the gap
-/// either — with no guard at all this case ships the same re-encode, so the
-/// output is identical either way. Only a positive test pins it.
-///
-/// The fixture is the same `plasma:fractal` at quality 15, made with ImageMagick
-/// and then given Artist/Copyright/GPS by exiftool — both independent of
-/// crustyimg ([[fixtures-from-the-code-under-test-cannot-fail]]).
+/// The fixture is a `plasma:fractal` at quality 15, made with ImageMagick and then
+/// given Artist/Copyright/GPS by exiftool, both independent of crustyimg.
 #[test]
-fn optimize_pinned_ships_the_larger_reencode_when_the_source_carries_metadata() {
+fn optimize_pinned_keeps_a_jpeg_without_its_exif() {
     const EXIF_COMPRESSED_JPEG: &[u8] =
         include_bytes!("fixtures/optimize/exif_already_compressed.jpg");
 
@@ -6203,16 +6236,9 @@ fn optimize_pinned_ships_the_larger_reencode_when_the_source_carries_metadata() 
     assert_eq!(out.status.code(), Some(0), "stderr: {}", stderr_str(&out));
 
     let written = std::fs::read(&out_path).unwrap();
-    assert_ne!(
-        written, EXIF_COMPRESSED_JPEG,
-        "the guard must NOT keep a source whose metadata optimize promised to \
-         strip — shipping it verbatim leaks the EXIF/GPS this verb removes"
-    );
-    // The whole point: the re-encode is bigger, and ships anyway because it is
-    // the smallest CORRECT output.
     assert!(
-        written.len() > EXIF_COMPRESSED_JPEG.len(),
-        "expected the larger re-encode to ship ({} B source), got {} B",
+        written.len() < EXIF_COMPRESSED_JPEG.len(),
+        "{} B source, {} B shipped",
         EXIF_COMPRESSED_JPEG.len(),
         written.len()
     );
@@ -6223,8 +6249,8 @@ fn optimize_pinned_ships_the_larger_reencode_when_the_source_carries_metadata() 
         "the shipped output must carry no EXIF Artist/GPS from the source"
     );
     assert!(
-        !stderr_str(&out).contains("kept the"),
-        "the keep-source note must not fire here: {:?}",
+        stderr_str(&out).contains("kept the source without its metadata"),
+        "{:?}",
         stderr_str(&out)
     );
 }

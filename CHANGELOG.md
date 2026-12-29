@@ -41,8 +41,8 @@ Do these when you upgrade. Each names the entry below that has the detail.
 - **Tools that read `lint`'s `fix`: run it as it is.** It is now a whole command that rewrites the file
   in place; don't add an output to it. Expect `null` for more findings. See "`lint` prints fixes that
   work as printed".
-- **Rust code that uses the library: see Breaking.** `ParamKind::UInt`, `LockEnv` and `Commands::Edit`
-  have new fields, and `SinkError`, `SourceError` and `CliError` have new variants.
+- **Rust code that uses the library: see Breaking.** `ParamKind::UInt`, `LockEnv`, `Commands::Edit`
+  and `ExplainTrace` have new fields, and `SinkError`, `SourceError` and `CliError` have new variants.
 
 ### Verification guarantees
 
@@ -152,6 +152,15 @@ checks there. To verify bytes in CI, commit a lockfile written on CI's own targe
 
 ### Fixed
 
+- **`optimize` no longer ships a source file with its metadata, or without a step you asked for.** When no re-encode
+  was smaller, `optimize`, `web`, and `apply` or `build` with a recipe ending in `optimize` kept the source file as
+  it was. XMP, IPTC, comments, and the EXIF of a WebP or AVIF, a GPS location included, went out with it. 0.8.2 and
+  earlier do this, so check files they reported as `kept`. A kept file now holds only its image data. A recipe step
+  before `optimize` that left the size unchanged, such as `watermark`, `flip` or `invert`, was dropped the same way;
+  it is now always applied. A JPEG or PNG whose only metadata is EXIF or a colour profile is now kept without it,
+  where it used to be re-encoded larger. Metadata can't be removed from an AVIF, TIFF or BMP without re-encoding, so
+  those are re-encoded even when that is larger, with a note that gives the difference. `build` caches are rebuilt
+  once.
 - **A failed write no longer leaves a short or empty file.** Every file crustyimg writes (image
   outputs on every verb, `build` outputs, `meta` writing in place, `edit --save-recipe` and the build
   lockfile) now goes to a new file beside the destination and is renamed over it only when every
@@ -216,6 +225,8 @@ These affect Rust code that uses the library. The CLI is unchanged by them.
   `CliError::{WatermarkAssetUnreadable, InputIsAFolder, UnstorableAlpha, OutputOverlap,
   OutputInCacheDir, OutputOutsideTree}`. A glob that matches no image is now `NoImagesMatched`, not
   `NotFound`.
+- **Library only: `ExplainTrace` has `source_not_kept` and `step_changed_picture` fields.** Code that builds one
+  adds `source_not_kept: None` and `step_changed_picture: false`.
 
 ## [0.8.2] - 2026-10-31
 

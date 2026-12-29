@@ -185,12 +185,10 @@ fn timing_flag_reports_and_json_includes_it() {
 fn json_shape_consistent_across_verbs() {
     let dir = tempfile::tempdir().unwrap();
     // A source all three verbs SHRINK with a scored winner: the base
-    // `optimize.explain/v1` schema, with no `larger_than_source` flag. (A tiny
-    // gradient made `optimize`'s metadata-forced re-encode ship larger, whose
-    // additive/gated `larger_than_source` field — SPEC-090 — is data-driven, not
-    // flag-driven, so it legitimately appears for one verb and not another; the base
-    // schema is the shared shape, and the flag's presence is covered by SPEC-090's
-    // own tests.)
+    // `optimize.explain/v1` schema, with no `larger_than_source` flag. (That field
+    // is gated on the data, not on a flag: a source one verb ships larger would
+    // have it there and not on another. The base schema is the shared shape, and
+    // the field has tests of its own.)
     let photo = write_bytes(&dir, "graphic.png", &common::flat_graphic_png(1200, 800));
 
     // Golden top-level key set with `--json --timing` and a scored winner.

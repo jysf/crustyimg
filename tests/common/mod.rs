@@ -223,9 +223,8 @@ pub fn jpeg_with_gps(w: u32, h: u32) -> Vec<u8> {
 /// ICC is what forbids a raw passthrough, so `optimize` must ship a compact lossy
 /// re-encode and strip the ICC, never a lossless blow-up.
 ///
-/// It no longer reaches the *metadata-forced fallback* branch it was written for —
-/// that needs a source in a lossless-only bucket. Use [`jpeg_with_icc`] over a real
-/// graphic for that (see `spec_084_metadata_forced_fallback_is_reached`).
+/// Its pixels are unchanged by `optimize`, so the source is cleaned and kept when
+/// no candidate beats it. A test that needs a re-encode to ship has to stop that.
 pub fn detailed_jpeg_with_icc(w: u32, h: u32) -> Vec<u8> {
     jpeg_with_icc(&detailed_jpeg(w, h))
 }
