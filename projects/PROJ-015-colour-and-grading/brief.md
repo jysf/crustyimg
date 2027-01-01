@@ -30,7 +30,7 @@ value:
   success_signals:
     - "A recipe carrying a `.cube` LUT produces a graded image, and editing the `.cube` rebuilds exactly the outputs that used it"
     - "`build --check` fails on an unintended grade change, naming the target"
-    - "A 16-bit source is graded at 16 bits in linear light, with the result checked against an independently computed expectation"
+    - "A 16-bit source is graded at 16 bits in the cube's declared input space, with the result checked against an independently computed expectation"
     - "The working-type question is answered with a measurement rather than carried as a design note for another two months"
     - "A `Rgb32F` input stops silently taking the 8-bit path, or the reason it still does is written down"
   risks_to_thesis:
@@ -79,7 +79,7 @@ shipping.
 ## Success Criteria
 
 - A `.cube` LUT is expressible in a recipe and reachable from the CLI, applied
-  in linear light at the source's own bit depth
+  in the encoding the cube expects, at the source's own bit depth
 - The `.cube` file's content participates in the build cache key, so a grade
   change invalidates exactly the affected outputs and `build --check` catches
   an unintended one
@@ -88,14 +88,16 @@ shipping.
   adopted with the SIMD win measured
 - Float sources either stop taking the 8-bit path, or the record says plainly
   why they still do and what it would take
-- No new top-level dependency across the whole project
+- No new top-level dependency across the whole project except `lut-rs`, taken by
+  DEC-122 (accepted 2026-12-31)
 - Each stage that changes output bytes ships with its lockfile-migration story,
   not after it
 
 ## Scope
 
 ### In scope
-- The `.cube` LUT op: parser, interpolation, linear application, cache key
+- The `.cube` LUT op: reading and interpolation through `lut-rs`, the input space,
+  the linear strength blend, cache key
   (`STAGE-055` / `SPEC-136`)
 - The working type on the pixel path: `F32x4` versus `U16x4`, decided by
   measurement
@@ -119,7 +121,7 @@ shipping.
   this project without first re-homing it out of PROJ-012.**
 - **Authoring** — LUT editing, curve drawing, a preview UI. DEC-091's Fence B
   puts authoring in lab.
-- **`irradiance`.** The LUT engine is crustyimg's; the develop tone curve on
+- **`irradiance`.** The LUT engine is `lut-rs` (DEC-122); the develop tone curve on
   linear sensor data is irradiance's. Settled 2026-10-28 — see `STAGE-055`'s
   Design Notes for the four reasons, the load-bearing one being that
   `single-image-library` is a blocking constraint.
@@ -178,7 +180,7 @@ exception to that ordering, for the reason given under it.
   invalidates
 - **PROJ-012**, for ICC, if the pipeline-side transfer-function question is
   ever pulled
-- No external dependency. That is a success criterion, not an accident.
+- **`lut-rs`**, pinned `=0.2.0` (DEC-122). No other external dependency.
 
 ### Enables
 - **Brand consistency as a build gate** — the one commercial angle in

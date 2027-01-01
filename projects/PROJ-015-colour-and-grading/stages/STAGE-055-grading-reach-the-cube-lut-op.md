@@ -27,23 +27,28 @@ value_contribution:
     carry and the only one it never got.
   delivers:
     - "A `lut` operation, on the CLI and in a recipe, taking a `.cube` file and a strength"
-    - "A grade applied in linear light at the source's own bit depth, not on 8-bit sRGB"
+    - "A grade evaluated in the encoding the cube expects, at the source's own bit depth, with partial strength blended in linear light"
     - "The `.cube` file's CONTENT in the build cache key, so changing a grade invalidates exactly the affected outputs and `build --check` catches an accidental grade change in review"
   explicitly_does_not:
     - "Interpret ICC profiles — the transfer function stays assumed-sRGB (DEC-095)"
     - "Change crustyimg's working buffer type, or add a float working path"
-    - "Add a dependency on `irradiance`, or any other crate, to do it"
+    - "Add a dependency on `irradiance`, or on any crate other than `lut-rs` (DEC-122)"
     - "Author or edit LUTs — this applies a file someone else made"
 ---
 
 # STAGE-055: Grading Reach — the `.cube` LUT op
 
+> **Amended 2026-12-31 by DEC-122.** Two rules changed: the `.cube` reader and
+> interpolator come from `lut-rs` instead of being written here, and the cube is
+> evaluated in the encoding it expects (`input_space`, sRGB by default) instead of
+> always in linear light. The stage is still `proposed` and unscheduled.
+
 ## What This Stage Is
 
 When this stage ships, a recipe can carry a colour grade. `crustyimg apply
 --recipe look.toml photo.jpg` applies a `.cube` LUT at a declared strength, in
-linear light, preserving the input's bit depth; `crustyimg build` treats the
-`.cube` file as a hashed input, so changing the grade rebuilds exactly the
+the encoding the cube expects, preserving the input's bit depth; `crustyimg
+build` treats the `.cube` file as a hashed input, so changing the grade rebuilds exactly the
 affected outputs and `build --check` fails on an unintended one.
 
 The operation itself is small. What makes it worth a stage is that it is the
@@ -68,9 +73,10 @@ shipped specs each named the `.cube` LUT as their second consumer:
 non-linear pipeline is baked against the wrong transfer function." Amended
 2026-08-18 to make the 8-bit half conditional on an 8-bit source (SPEC-121),
 that left the transfer-function half live. SPEC-122 then shipped the linear
-machinery. Both halves are now answered: a grade applied through the same
-linearize → transform → re-encode round trip `Resize` uses is evaluated in the
-right space.
+machinery. Both halves are now answered. **Corrected 2026-12-31 (DEC-122):** the
+right space for the lookup is the one the cube was authored in, usually sRGB, so
+the linearize → transform → re-encode round trip `Resize` uses applies to the
+strength blend and to cubes authored in linear light, not to every lookup.
 
 **Because it was homed nowhere and nothing could see it.** The entry sits under
 `docs/backlog.md`'s own heading "Open — workhorse items with no home", and
@@ -82,45 +88,49 @@ scheduled it. This stage is that fix.
 
 - A recipe carrying a `lut` step applies a real `.cube` file and produces a
   visibly graded image; the same grade is reachable from the CLI verb
-- A 16-bit input is graded at 16 bits, in linear light, and narrows back per
-  DEC-095's rules — not flattened to 8-bit
+- A 16-bit input is graded at 16 bits, in the cube's declared input space, and
+  narrows back per DEC-095's rules — not flattened to 8-bit
 - Editing the `.cube` file changes the cache key and rebuilds exactly the
   outputs that used it; `build --check` fails on an unintended grade change
 - A malformed, truncated or hostile `.cube` is a typed error at exit 1, never a
   panic and never a silently wrong grade
 - `strength = 0.0` is a byte-exact no-op, and `strength = 1.0` is the full grade
-- No new top-level dependency, and `--no-default-features` still builds
+- No new top-level dependency except `lut-rs` (DEC-122), and
+  `--no-default-features` still builds
 - The op registers through the existing seam with **no change to
-  `registry.rs`** — the claim DEC-100 made and tested with a fixture, now
+  `registry.rs`** beyond its one registration — the claim DEC-100 made and tested with a fixture, now
   discharged against the real op
 
 ## Scope
 
 ### In scope
-- A `.cube` parser, in-house: `LUT_3D_SIZE` and `LUT_1D_SIZE`, `DOMAIN_MIN` /
-  `DOMAIN_MAX`, `TITLE`, comments, both orderings, with typed errors
-- 3D interpolation (trilinear or tetrahedral — see Design Notes) and the 1D path
+- Reading `.cube` files through `lut-rs`: 1D, 3D and shaper + 3D tables, domains
+  and comments, with its errors mapped to our own typed errors
+- Tetrahedral interpolation for 3D tables, and the 1D path, both from `lut-rs`
 - A `Lut` operation implementing `Operation`, registered via
-  `register_with_assets` with the `.cube` path as its asset key
+  `register_with_params`, with the `.cube` path as its one `Asset` key
+  (`register_with_assets` would read `strength` as a file)
 - A `strength` parameter in `0.0..=1.0`, blended in linear
-- Application in linear light at the input's own bit depth, reusing the
-  SPEC-122 helpers
+- An `input_space` parameter, `srgb` (the default) or `linear`: the encoding the
+  cube is evaluated in
+- Application at the input's own bit depth, reusing the SPEC-122 helpers for the
+  blend and for `linear` cubes
 - The resolved `.cube` bytes folded into the build cache key through SPEC-129's
   fingerprint path
-- Fuzzing the parser, on the existing `fuzz/` harness pattern
+- Fuzzing our wrapper around `lut-rs`, on the existing `fuzz/` harness pattern
 
 ### Explicitly out of scope
 - **ICC-aware conversion.** The transfer function stays assumed-sRGB, as
-  DEC-095 made explicit. A `.cube` authored for a log or Rec.2020 source is
-  applied under an assumption that is wrong for it; say so in the docs rather
-  than pretending otherwise.
+  DEC-095 made explicit. Log and wide-gamut input spaces are not offered, and a
+  file whose encoding comment contradicts `input_space` is refused. A cube with no
+  such comment cannot be detected, so say so in the docs.
 - **Changing the working buffer type.** See Design Notes — the `F32x4`-versus-
   `U16x4` question is open and inherited, not opened here.
 - **A float working path end to end.** `Rgb32F` / `Rgba32F` sources still take
   the 8-bit route (`src/operation/mod.rs`'s `is_sixteen_bit` comment). That is
   its own project.
-- **`irradiance`.** The LUT engine stays crustyimg's. Depending on a RAW
-  develop library to grade a JPEG would collide with the blocking
+- **`irradiance`.** It does not host the LUT engine; `lut-rs` does (DEC-122).
+  Depending on a RAW develop library to grade a JPEG would collide with the blocking
   `single-image-library` constraint, and for an 8-bit source would buy nothing
   — the quantization is in the source, not the call site. See Design Notes.
 - **The develop tone curve.** A curve applied to 14-bit linear sensor data
@@ -136,9 +146,9 @@ scheduled it. This stage is that fix.
 
 Ordered.
 
-- [ ] **SPEC-136** (design) — [M] A recipe can express a `.cube` LUT: parse,
-  interpolate, apply in linear at the source's depth, and hash the file's
-  content into the build cache key.
+- [ ] **SPEC-136** (design) — [M] A recipe can express a `.cube` LUT: read
+  it with `lut-rs`, apply it in the cube's input space at the source's depth, and
+  hash the file's content into the build cache key.
 
 **Count:** 0 shipped / 1 active / 0 pending
 
@@ -158,7 +168,9 @@ Candidates deliberately left unwritten until SPEC-136 measures:
 
 ## Design Notes
 
-**Interpolation: trilinear or tetrahedral.** Trilinear is 8 taps and the
+**Interpolation: tetrahedral, settled by DEC-122.** Over all 65,536 greys,
+tetrahedral kept every one neutral and trilinear broke 8 to 14. The original note
+follows. Trilinear is 8 taps and the
 obvious first implementation; tetrahedral is 4 taps, closer to what colour
 tools actually ship, and avoids trilinear's characteristic error on the cube
 diagonals — which is where neutral greys live, so the artifact lands exactly
@@ -176,7 +188,11 @@ A LUT is more arithmetic per pixel than a resample, so SPEC-136 should
 **measure and report** rather than assume, and leave the working-type change to
 its own spec if the number is bad.
 
-**Why the engine is crustyimg's and not `irradiance`'s.** Reviewed 2026-10-28
+**Why the engine is not `irradiance`'s.** (DEC-122 later placed the engine in
+`lut-rs`. Reasons 1 and 2 do not apply to it: it has no image type and works on
+`Image`'s own buffers. Its size in the wasm build is reason 3's concern, and is
+gated. Reason 4's last point, that a third crate is too much for 40 lines, is
+overruled: the parser, dialects and reference tests are the larger part.) Reviewed 2026-10-28
 against irradiance's proposed DEC-028, which asked for the engine to live there.
 Four reasons it stays here: (1) `single-image-library` is **blocking** and
 forbids a second pixel-processing library — `irradiance` as a *decoder* is
@@ -192,7 +208,8 @@ all. A third crate for 40 lines would add a top-level dependency to both repos.
 Precedent for in-housing at this size is `little_exif` → `src/metadata/tiff.rs`
 at 718 lines.
 
-**Budget.** `docs/backlog.md` measured the closest real comparable —
+**Budget (superseded by DEC-122; kept as the evidence for the in-house plan).**
+`docs/backlog.md` measured the closest real comparable —
 `lut-cube` 0.2.0 — at 329 lines (`lib.rs` 53 + `cube.rs` 59 + `lut.rs` 217) and
 budgets **250–350 lines** for parse + interpolate + typed errors. The crate is
 plain MIT (`license-file`, which is why crates.io reports "non-standard"), and
@@ -204,7 +221,8 @@ supply-chain quality signal, not a licence problem.
 ungraded pixel is a weighted average, and the same argument that put `Resize`
 in linear light applies: averaging non-linear samples is arithmetic on values
 not proportional to the physical quantity. `strength = 0.0` must be byte-exact,
-which is a test, not an aspiration.
+which is a test, not an aspiration. This rule covers the blend only; the lookup
+happens in `input_space` (DEC-122).
 
 ## Dependencies
 
@@ -219,7 +237,7 @@ which is a test, not an aspiration.
   and the linear-light helpers
 - **SPEC-131** (shipped) — typed per-operation parameter structs, which the
   `lut` params will use
-- No external dependency. That is a success criterion, not an accident.
+- **`lut-rs`**, pinned `=0.2.0` (DEC-122). No other external dependency.
 
 ### Enables
 - **Brand consistency as a build gate** — the one commercial angle in
