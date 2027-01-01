@@ -867,6 +867,11 @@ question; that is history, not a dependency — see DEC-091 §Consequences.)*
 > is kept because the measurements and the two dependency corrections are still the evidence the
 > spec rests on; the ⚠ blocker at the end of this entry is **cleared** and marked so. Work the
 > spec, not this entry.
+>
+> **⚠ SUPERSEDED 2026-12-31 by DEC-122, on two points.** The reader is **not** built in-house: the
+> op uses `lut-rs`, pinned `=0.2.0`. And the lookup runs in the encoding the cube expects (sRGB by
+> default), not always in linear light; only the strength blend is linear. The in-housing ruling,
+> the line budget and "the engine stays crustyimg's" below are history.
 
 **Workhorse, not lab** (Fence A: a LUT path + strength generalizes across a batch). The feature
 was never in question; only the dependency advice was, and the maintainer reversed that on
